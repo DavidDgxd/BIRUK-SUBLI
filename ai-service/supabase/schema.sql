@@ -1491,13 +1491,18 @@ grant execute on function public.dismiss_lost_report_match(uuid, uuid)
 -- 8. RPC: COUNTER RELEASE AUDIT
 -- Atomic operation executed when a claimant presents valid ID at the desk.
 -- Updates item status to 'released', withdrawing it immediately from public search.
+-- US-34: an owner claim past the six-month reward date also cancels the pending
+-- finder payout and records the Art. 720 one-tenth reward (p_cancel_reason and
+-- p_one_tenth_reward_receipt_no). A paid-out item can no longer go to an owner.
 -- ============================================================================
 create or replace function public.release_item_at_counter(
     p_item_id uuid,
     p_releasing_office_id text,
     p_claimant_name text,
     p_claimant_id_ref text,
-    p_release_notes text default null
+    p_release_notes text default null,
+    p_cancel_reason text default null,
+    p_one_tenth_reward_receipt_no text default null
 )
 returns void
 language plpgsql
@@ -1508,9 +1513,17 @@ declare
     v_office_id text;
     v_holding_office_id text;
     v_status text;
+    v_is_cash boolean;
+    v_cash_amount numeric(10, 2);
+    v_reward_date date;
+    v_today date := (now() at time zone 'Asia/Manila')::date;
+    v_past_due boolean;
     v_claimant_name text := btrim(coalesce(p_claimant_name, ''));
     v_claimant_id_ref text := btrim(coalesce(p_claimant_id_ref, ''));
     v_release_notes text := nullif(btrim(coalesce(p_release_notes, '')), '');
+    v_cancel_reason text := nullif(btrim(coalesce(p_cancel_reason, '')), '');
+    v_one_tenth_receipt text :=
+        nullif(btrim(coalesce(p_one_tenth_reward_receipt_no, '')), '');
 begin
     -- The counter record is the trace of who collected the item. Both halves
     -- are required so a release can never be filed without an identity check.
@@ -1536,8 +1549,8 @@ begin
     -- Lock the custody row before deciding. A second officer cannot release the
     -- same item concurrently, and a transfer cannot move it out from under the
     -- release between this check and the update.
-    select holding_office_id, status
-      into v_holding_office_id, v_status
+    select holding_office_id, status, is_cash, cash_amount, reward_date
+      into v_holding_office_id, v_status, v_is_cash, v_cash_amount, v_reward_date
     from public.items
     where id = p_item_id
     for update;
@@ -1547,11 +1560,34 @@ begin
             using errcode = '42501';
     end if;
 
+    -- Once the reward has gone to the finder there is nothing left to hand
+    -- the owner; the payout receipt is the authoritative record.
+    if v_status = 'paid_to_finder' then
+        raise exception 'The finder reward for item % has already been paid out; it cannot be released to the owner.', p_item_id
+            using errcode = '55000';
+    end if;
+
     -- A duplicate confirmation is not a second release: the first claimant and
     -- timestamp stay authoritative instead of being overwritten.
     if v_status <> 'held' then
         raise exception 'Item % has already been released or is no longer held.', p_item_id
             using errcode = '55000';
+    end if;
+
+    -- Past the six-month reward date, unclaimed cash owes the finder the Art.
+    -- 720 one-tenth reward, and the payout that was waiting is now cancelled.
+    v_past_due := v_is_cash is true
+        and coalesce(v_cash_amount, 0) > 0
+        and v_reward_date is not null
+        and v_reward_date <= v_today;
+
+    if v_past_due and v_cancel_reason is null then
+        raise exception 'A reason for cancelling the pending finder payout is required.'
+            using errcode = '22023';
+    end if;
+    if v_past_due and v_one_tenth_receipt is null then
+        raise exception 'A receipt number for the 1/10th finder reward is required.'
+            using errcode = '22023';
     end if;
 
     update public.items
@@ -1562,6 +1598,23 @@ begin
         claimant_id_ref = v_claimant_id_ref,
         release_notes = v_release_notes,
         released_at = timezone('utc'::text, now()),
+        -- Art. 720: cancel the pending payout and record the one-tenth reward
+        -- the owner handed the finder. Left null for ordinary releases.
+        pending_payout_cancelled_at = case
+            when v_past_due then timezone('utc'::text, now())
+        end,
+        pending_payout_cancelled_by = case
+            when v_past_due then v_office_id
+        end,
+        pending_payout_cancel_reason = case
+            when v_past_due then v_cancel_reason
+        end,
+        one_tenth_reward_amount = case
+            when v_past_due then round(v_cash_amount * 0.10, 2)
+        end,
+        one_tenth_reward_receipt_no = case
+            when v_past_due then v_one_tenth_receipt
+        end,
         updated_at = timezone('utc'::text, now())
     where id = p_item_id
       and holding_office_id = v_office_id
@@ -1574,8 +1627,12 @@ begin
 end;
 $$;
 
-revoke all on function public.release_item_at_counter(uuid, text, text, text, text) from public, anon;
-grant execute on function public.release_item_at_counter(uuid, text, text, text, text) to authenticated;
+revoke all on function public.release_item_at_counter(
+    uuid, text, text, text, text, text, text
+) from public, anon;
+grant execute on function public.release_item_at_counter(
+    uuid, text, text, text, text, text, text
+) to authenticated;
 
 
 -- ============================================================================
