@@ -585,9 +585,10 @@ create table if not exists public.items (
     status text not null default 'held' check (
         -- 'held': in municipal custody and searchable
         -- 'released': returned to owner in person
+        -- 'paid_to_finder': six-month cash reward paid to the finder (US-34)
         -- 'transferred': endorsed out of network (e.g., forwarded to PNP)
         -- 'disposed': resolved / destroyed per city regulations
-        status in ('held', 'released', 'transferred', 'disposed')
+        status in ('held', 'released', 'paid_to_finder', 'transferred', 'disposed')
     ),
     image_url text,
     date_received date not null default current_date,
@@ -652,6 +653,28 @@ create table if not exists public.items (
     claimant_id_ref text,                              -- ID Type + last 4 characters only (e.g. 'UMID-4921')
     release_notes text,                                -- Custody exceptions (e.g., authorization letters)
     released_at timestamptz,
+
+    -- US-34: cash reward paid to the finder after six months (Civil Code
+    -- Art. 719). finder_payout_amount is the full held cash, with no share or
+    -- deduction. Only the last four ID digits are ever stored.
+    finder_payout_name text,
+    finder_payout_id_type text,
+    finder_payout_id_last4 text,
+    finder_payout_receipt_no text,
+    finder_payout_amount numeric(10, 2),
+    finder_payout_by text references public.offices(id) on delete restrict,
+    finder_payout_at timestamptz,
+
+    -- US-34: the owner claimed past-due cash before the finder was paid
+    -- (Civil Code Art. 720). The pending payout is cancelled and the owner's
+    -- one-tenth finder reward is recorded here.
+    pending_payout_cancelled_at timestamptz,
+    pending_payout_cancelled_by text references public.offices(id) on delete restrict,
+    pending_payout_cancel_reason text,
+    one_tenth_reward_amount numeric(10, 2),
+    one_tenth_reward_receipt_no text,
+    constraint items_finder_payout_id_last4_check
+        check (finder_payout_id_last4 ~ '^[0-9]{4}$'),
 
     created_at timestamptz default timezone('utc'::text, now()) not null,
     updated_at timestamptz default timezone('utc'::text, now()) not null
@@ -945,9 +968,10 @@ as $$
         from unnest(input.tokens) as token
     ) as lexical
     where
-        -- Released/resolved rows (and the other terminal custody states) are
-        -- not live results, even though their embeddings remain stored.
-        items.status not in ('released', 'resolved', 'transferred', 'disposed')
+        -- Released/resolved rows (and the other terminal custody states, a
+        -- paid-out cash reward included) are not live results, even though
+        -- their embeddings remain stored.
+        items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
         and (public.mask_public_kind(items.category, items.is_cash) is null
              or lexical.lexical_score >= 0.5)
         and (filter_office is null or items.holding_office_id = filter_office)
@@ -1100,7 +1124,7 @@ as $$
         )::float as lexical_score
     ) as lexical
     where
-        items.status not in ('released', 'resolved', 'transferred', 'disposed')
+        items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
         and (public.mask_public_kind(items.category, items.is_cash) is null
              or lexical.lexical_score >= 0.5)
         and (filter_office is null or items.holding_office_id = filter_office)
@@ -1237,7 +1261,7 @@ as $$
         )::float as lexical_score
     ) as lexical
     where
-        items.status not in ('released', 'resolved', 'transferred', 'disposed')
+        items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
         and (
             (query_text_embedding is not null
              and (public.mask_public_kind(items.category, items.is_cash) is not null
@@ -1348,7 +1372,7 @@ as $$
     from public.items
     join public.offices on items.holding_office_id = offices.id
     where items.id = item_id_input
-      and items.status not in ('released', 'resolved', 'transferred', 'disposed');
+      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed');
 $$;
 
 revoke all on function public.get_item_public(uuid) from public;
@@ -1404,8 +1428,9 @@ as $$
     cross join public.lost_reports lr
     where items.id = item_id
       -- An item outside this list has left custody (or never had a vector) and
-      -- is no longer a match target. Empty result, never an error.
-      and items.status not in ('released', 'resolved', 'transferred', 'disposed')
+      -- is no longer a match target. Empty result, never an error. A paid-out
+      -- cash reward is as terminal as a release (US-34).
+      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
       and items.embedding is not null
       -- A zero-norm embedding makes every cosine NaN, and NaN compares above
       -- any floor and sorts first, so a row written by direct RPC probing that
@@ -1468,13 +1493,23 @@ grant execute on function public.dismiss_lost_report_match(uuid, uuid)
 -- 8. RPC: COUNTER RELEASE AUDIT
 -- Atomic operation executed when a claimant presents valid ID at the desk.
 -- Updates item status to 'released', withdrawing it immediately from public search.
+-- US-34: an owner claim past the six-month reward date also cancels the pending
+-- finder payout and records the Art. 720 one-tenth reward (p_cancel_reason and
+-- p_one_tenth_reward_receipt_no). A paid-out item can no longer go to an owner.
 -- ============================================================================
+-- The parameter list changed in US-34, so the five-argument signature is
+-- dropped before the replacement is created. Leaving both in place makes every
+-- PostgREST call ambiguous, and re-applying this file must stay idempotent.
+drop function if exists public.release_item_at_counter(uuid, text, text, text, text);
+
 create or replace function public.release_item_at_counter(
     p_item_id uuid,
     p_releasing_office_id text,
     p_claimant_name text,
     p_claimant_id_ref text,
-    p_release_notes text default null
+    p_release_notes text default null,
+    p_cancel_reason text default null,
+    p_one_tenth_reward_receipt_no text default null
 )
 returns void
 language plpgsql
@@ -1485,9 +1520,17 @@ declare
     v_office_id text;
     v_holding_office_id text;
     v_status text;
+    v_is_cash boolean;
+    v_cash_amount numeric(10, 2);
+    v_reward_date date;
+    v_today date := (now() at time zone 'Asia/Manila')::date;
+    v_past_due boolean;
     v_claimant_name text := btrim(coalesce(p_claimant_name, ''));
     v_claimant_id_ref text := btrim(coalesce(p_claimant_id_ref, ''));
     v_release_notes text := nullif(btrim(coalesce(p_release_notes, '')), '');
+    v_cancel_reason text := nullif(btrim(coalesce(p_cancel_reason, '')), '');
+    v_one_tenth_receipt text :=
+        nullif(btrim(coalesce(p_one_tenth_reward_receipt_no, '')), '');
 begin
     -- The counter record is the trace of who collected the item. Both halves
     -- are required so a release can never be filed without an identity check.
@@ -1513,8 +1556,8 @@ begin
     -- Lock the custody row before deciding. A second officer cannot release the
     -- same item concurrently, and a transfer cannot move it out from under the
     -- release between this check and the update.
-    select holding_office_id, status
-      into v_holding_office_id, v_status
+    select holding_office_id, status, is_cash, cash_amount, reward_date
+      into v_holding_office_id, v_status, v_is_cash, v_cash_amount, v_reward_date
     from public.items
     where id = p_item_id
     for update;
@@ -1524,11 +1567,34 @@ begin
             using errcode = '42501';
     end if;
 
+    -- Once the reward has gone to the finder there is nothing left to hand
+    -- the owner; the payout receipt is the authoritative record.
+    if v_status = 'paid_to_finder' then
+        raise exception 'The finder reward for item % has already been paid out; it cannot be released to the owner.', p_item_id
+            using errcode = '55000';
+    end if;
+
     -- A duplicate confirmation is not a second release: the first claimant and
     -- timestamp stay authoritative instead of being overwritten.
     if v_status <> 'held' then
         raise exception 'Item % has already been released or is no longer held.', p_item_id
             using errcode = '55000';
+    end if;
+
+    -- Past the six-month reward date, unclaimed cash owes the finder the Art.
+    -- 720 one-tenth reward, and the payout that was waiting is now cancelled.
+    v_past_due := v_is_cash is true
+        and coalesce(v_cash_amount, 0) > 0
+        and v_reward_date is not null
+        and v_reward_date <= v_today;
+
+    if v_past_due and v_cancel_reason is null then
+        raise exception 'A reason for cancelling the pending finder payout is required.'
+            using errcode = '22023';
+    end if;
+    if v_past_due and v_one_tenth_receipt is null then
+        raise exception 'A receipt number for the 1/10th finder reward is required.'
+            using errcode = '22023';
     end if;
 
     update public.items
@@ -1539,6 +1605,23 @@ begin
         claimant_id_ref = v_claimant_id_ref,
         release_notes = v_release_notes,
         released_at = timezone('utc'::text, now()),
+        -- Art. 720: cancel the pending payout and record the one-tenth reward
+        -- the owner handed the finder. Left null for ordinary releases.
+        pending_payout_cancelled_at = case
+            when v_past_due then timezone('utc'::text, now())
+        end,
+        pending_payout_cancelled_by = case
+            when v_past_due then v_office_id
+        end,
+        pending_payout_cancel_reason = case
+            when v_past_due then v_cancel_reason
+        end,
+        one_tenth_reward_amount = case
+            when v_past_due then round(v_cash_amount * 0.10, 2)
+        end,
+        one_tenth_reward_receipt_no = case
+            when v_past_due then v_one_tenth_receipt
+        end,
         updated_at = timezone('utc'::text, now())
     where id = p_item_id
       and holding_office_id = v_office_id
@@ -1551,8 +1634,141 @@ begin
 end;
 $$;
 
-revoke all on function public.release_item_at_counter(uuid, text, text, text, text) from public, anon;
-grant execute on function public.release_item_at_counter(uuid, text, text, text, text) to authenticated;
+revoke all on function public.release_item_at_counter(
+    uuid, text, text, text, text, text, text
+) from public, anon;
+grant execute on function public.release_item_at_counter(
+    uuid, text, text, text, text, text, text
+) to authenticated;
+
+
+-- ============================================================================
+-- 8b. RPC: RELEASE CASH REWARD TO THE FINDER (US-34)
+-- After six months in custody the finder collects the whole amount held
+-- (Civil Code Art. 719). The row moves to 'paid_to_finder', a terminal status
+-- separate from 'released', so public search, the held list and the US-28
+-- reminders all drop it. The full amount is recorded; no share is deducted.
+-- ============================================================================
+create or replace function public.release_cash_reward_to_finder(
+    p_item_id uuid,
+    p_finder_name text,
+    p_id_type text,
+    p_id_last4 text,
+    p_receipt_number text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+    v_office_id text;
+    v_holding_office_id text;
+    v_status text;
+    v_is_cash boolean;
+    v_cash_amount numeric(10, 2);
+    v_reward_date date;
+    v_today date := (now() at time zone 'Asia/Manila')::date;
+    v_finder_name text := btrim(coalesce(p_finder_name, ''));
+    v_id_type text := btrim(coalesce(p_id_type, ''));
+    v_id_last4 text := btrim(coalesce(p_id_last4, ''));
+    v_receipt_no text := btrim(coalesce(p_receipt_number, ''));
+begin
+    -- The payout receipt is the proof the finder collected the money, so the
+    -- finder, the ID presented and the receipt number are all required.
+    if v_finder_name = '' then
+        raise exception 'A finder name is required.'
+            using errcode = '22023';
+    end if;
+    if v_id_type = '' then
+        raise exception 'An ID type is required.'
+            using errcode = '22023';
+    end if;
+    if v_id_last4 = '' then
+        raise exception 'The last 4 digits of the finder''s ID are required.'
+            using errcode = '22023';
+    end if;
+    -- Full ID numbers, letters and short values are refused here by name.
+    if v_id_last4 !~ '^[0-9]{4}$' then
+        raise exception 'Enter only the last 4 digits of the ID number.'
+            using errcode = '22023';
+    end if;
+    if v_receipt_no = '' then
+        raise exception 'A payout receipt number is required.'
+            using errcode = '22023';
+    end if;
+
+    -- Only the signed-in office holding the item may pay it out.
+    select id into v_office_id
+    from public.offices
+    where auth_user_id = auth.uid() and status = 'active';
+
+    if v_office_id is null then
+        raise exception 'Only the signed-in office can release a cash reward.'
+            using errcode = '42501';
+    end if;
+
+    -- Lock the custody row so a payout and an owner claim cannot both win.
+    select holding_office_id, status, is_cash, cash_amount, reward_date
+      into v_holding_office_id, v_status, v_is_cash, v_cash_amount, v_reward_date
+    from public.items
+    where id = p_item_id
+    for update;
+
+    if not found or v_holding_office_id is distinct from v_office_id then
+        raise exception 'Item % is not held by this office.', p_item_id
+            using errcode = '42501';
+    end if;
+
+    -- A repeat confirmation is not a second payout: the first receipt stands.
+    if v_status = 'paid_to_finder' then
+        raise exception 'The finder reward for item % has already been paid out.', p_item_id
+            using errcode = '55000';
+    end if;
+    if v_status <> 'held' then
+        raise exception 'Item % has already been released or is no longer held.', p_item_id
+            using errcode = '55000';
+    end if;
+
+    -- Only held cash with an amount to hand over can be paid out.
+    if v_is_cash is not true or coalesce(v_cash_amount, 0) <= 0 then
+        raise exception 'Item % is not a held cash item with an amount to pay out.', p_item_id
+            using errcode = '55000';
+    end if;
+
+    -- The six-month window from date_received (US-27/US-28) must have closed.
+    if v_reward_date is null or v_reward_date > v_today then
+        raise exception 'The six-month reward date for item % has not arrived yet.', p_item_id
+            using errcode = '55000';
+    end if;
+
+    update public.items
+    set
+        status = 'paid_to_finder',
+        finder_payout_name = v_finder_name,
+        finder_payout_id_type = v_id_type,
+        finder_payout_id_last4 = v_id_last4,
+        finder_payout_receipt_no = v_receipt_no,
+        -- Art. 719: the finder receives the full amount held.
+        finder_payout_amount = v_cash_amount,
+        finder_payout_by = v_office_id,
+        finder_payout_at = timezone('utc'::text, now()),
+        updated_at = timezone('utc'::text, now())
+    where id = p_item_id
+      and holding_office_id = v_office_id
+      and status = 'held';
+
+    if not found then
+        raise exception 'Item % could not be paid out.', p_item_id
+            using errcode = '55000';
+    end if;
+end;
+$$;
+
+revoke all on function public.release_cash_reward_to_finder(uuid, text, text, text, text)
+    from public, anon;
+grant execute on function public.release_cash_reward_to_finder(uuid, text, text, text, text)
+    to authenticated;
 
 
 -- ============================================================================
@@ -1992,8 +2208,11 @@ on public.offices for select to public using (true);
 -- the public read policy is dropped and anon's SELECT privilege revoked. Public
 -- search goes exclusively through the SECURITY DEFINER match_items RPC, which
 -- returns only the safe projection. Staff and the seeding script keep access.
-revoke select on public.items from anon;
+revoke all on table public.items from anon;
 revoke select on public.items from public;
+-- US-34: keep the write privileges closed too. The payout record and finder ID
+-- suffix live on this table, so no anonymous client may write it either.
+revoke insert, update, delete on public.items from public;
 drop policy if exists "Public can view held items" on public.items;
 grant select on public.items to authenticated;
 grant select on public.items to service_role;

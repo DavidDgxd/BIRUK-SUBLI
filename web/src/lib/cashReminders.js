@@ -35,12 +35,14 @@ export async function listCashReminders({ signal } = {}) {
 /**
  * Whether one item is cash, and how much, for the release form. The public
  * detail projection deliberately leaves the amount out, so the counter reads
- * it from the items table, which only staff sessions can select.
+ * it from the items table, which only staff sessions can select. The reward
+ * date and the finder's name come from the same row so the six-month payout
+ * form can be prefilled (US-34).
  */
 export async function fetchCashHolding(itemId, signal) {
   let query = supabase
     .from('items')
-    .select('is_cash, cash_amount')
+    .select('is_cash, cash_amount, reward_date, finder_name')
     .eq('id', itemId)
     .maybeSingle();
 
@@ -52,6 +54,8 @@ export async function fetchCashHolding(itemId, signal) {
   return {
     isCash: data?.is_cash === true,
     cashAmount: data?.cash_amount == null ? null : Number(data.cash_amount),
+    rewardDate: data?.reward_date ?? null,
+    finderName: data?.finder_name ?? '',
   };
 }
 

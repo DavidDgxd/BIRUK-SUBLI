@@ -2,13 +2,18 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import SiteHeader from '../components/SiteHeader.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
+import FinderPayoutForm from '../components/FinderPayoutForm.jsx';
 import Icon from '../components/Icon.jsx';
 import { useStaffAuth } from '../context/StaffAuthContext.jsx';
 import { fetchPublicItem } from '../lib/itemDetails.js';
 import { releaseItemAtCounter } from '../lib/itemRelease.js';
 import {
+  art720Reward,
+  isRewardDateDue,
+  itemStatusLabel,
+} from '../lib/cashReward.js';
+import {
   fetchCashHolding,
-  finderRewardOnOwnerClaim,
   formatPeso,
   withOwnerClaimRewardNote,
 } from '../lib/cashReminders.js';
@@ -89,14 +94,21 @@ export default function ItemDetails() {
   const [releaseStatus, setReleaseStatus] = useState('idle');
   const [releaseError, setReleaseError] = useState('');
   const [releasedTo, setReleasedTo] = useState('');
-  const [cashHolding, setCashHolding] = useState(null); // { itemId, isCash, cashAmount, failed }
+  const [cancelReason, setCancelReason] = useState('');
+  const [oneTenthReceipt, setOneTenthReceipt] = useState('');
+  const [paidOut, setPaidOut] = useState(null);
+  const [cashHolding, setCashHolding] = useState(null); // { itemId, isCash, cashAmount, rewardDate, finderName, failed }
   const headingRef = useRef(null);
   const transferSelectId = useId();
   const releaseNameRef = useRef(null);
   const releaseIdRef = useRef(null);
+  const cancelReasonRef = useRef(null);
+  const oneTenthReceiptRef = useRef(null);
   const releaseNameId = useId();
   const releaseIdFieldId = useId();
   const releaseNotesId = useId();
+  const cancelReasonId = useId();
+  const oneTenthReceiptId = useId();
 
   // Identifies the fetch in flight, so a slow response for a previously viewed
   // item cannot overwrite the one now on screen.
@@ -139,6 +151,9 @@ export default function ItemDetails() {
     setReleaseError('');
     setReleaseStatus('idle');
     setReleasedTo('');
+    setCancelReason('');
+    setOneTenthReceipt('');
+    setPaidOut(null);
   }, [id]);
 
   const loading = outcome?.key !== key;
@@ -150,6 +165,7 @@ export default function ItemDetails() {
     item &&
     staffOffice &&
     !releasedTo &&
+    !paidOut &&
     item.status === 'held' &&
     item.holding_office_id === staffOffice.id,
   );
@@ -158,6 +174,7 @@ export default function ItemDetails() {
     item &&
     staffOffice &&
     !releasedTo &&
+    !paidOut &&
     item.status === 'held' &&
     item.holding_office_id === staffOffice.id,
   );
@@ -190,8 +207,13 @@ export default function ItemDetails() {
   // itself when a confirm arrives first.
   const cashChecked = cashHolding?.itemId === id;
   const ownerFinderReward = releasingCash
-    ? formatPeso(finderRewardOnOwnerClaim(cashHolding.cashAmount))
+    ? formatPeso(art720Reward(cashHolding.cashAmount))
     : null;
+
+  // US-34: past the six-month reward date the finder may collect the full
+  // amount, and an owner claim instead owes the finder one-tenth (Art. 720).
+  const rewardDue =
+    releasingCash && isRewardDateDue(cashHolding.rewardDate) && !paidOut;
 
   useEffect(() => {
     if (!canTransfer) return undefined;
@@ -289,6 +311,28 @@ export default function ItemDetails() {
       }
     }
 
+    // Past the six-month reward date the owner claim must record why the
+    // pending finder payout is cancelled and the one-tenth reward receipt.
+    const art720 =
+      holding.isCash === true && isRewardDateDue(holding.rewardDate);
+
+    if (art720 && !cancelReason.trim()) {
+      setReleaseStatus('idle');
+      setReleaseError(
+        'Enter the reason the pending finder payout is cancelled.',
+      );
+      cancelReasonRef.current?.focus();
+      return;
+    }
+    if (art720 && !oneTenthReceipt.trim()) {
+      setReleaseStatus('idle');
+      setReleaseError(
+        'Enter the receipt number for the 1/10th finder reward.',
+      );
+      oneTenthReceiptRef.current?.focus();
+      return;
+    }
+
     try {
       const released = await releaseItemAtCounter({
         itemId: item.id,
@@ -298,19 +342,35 @@ export default function ItemDetails() {
         releaseNotes: holding.isCash
           ? withOwnerClaimRewardNote(releaseNotes, holding.cashAmount)
           : releaseNotes,
+        cancelReason: art720 ? cancelReason : null,
+        oneTenthRewardReceiptNumber: art720 ? oneTenthReceipt : null,
+        cashRewardDue: art720,
       });
       setReleasedTo(released.claimantName);
       setClaimantName('');
       setClaimantIdRef('');
       setReleaseNotes('');
+      setCancelReason('');
+      setOneTenthReceipt('');
       setReleaseStatus('idle');
     } catch (releaseFailure) {
       if (import.meta.env.DEV) console.error('[ItemDetails]', releaseFailure);
       setReleaseStatus('idle');
       setReleaseError(
-        RELEASE_ERROR_COPY[releaseFailure.code] ?? RELEASE_ERROR_COPY.db,
+        releaseFailure.code === 'validation'
+          ? releaseFailure.message
+          : (RELEASE_ERROR_COPY[releaseFailure.code] ?? RELEASE_ERROR_COPY.db),
       );
     }
+  }
+
+  function handlePaidOut(recorded) {
+    setPaidOut({
+      ...recorded,
+      amount: cashHolding?.cashAmount ?? null,
+      staff: staffOffice?.name ?? null,
+      at: new Date().toISOString(),
+    });
   }
 
   const showImage = Boolean(item?.image_url) && !imageFailed;
@@ -331,11 +391,13 @@ export default function ItemDetails() {
   const canGoBack =
     typeof window !== 'undefined' && (window.history.state?.idx ?? 0) > 0;
 
-  const heldStatus = releasedTo
-    ? 'Released'
-    : item?.status === 'held'
-      ? 'Held for collection'
-      : item?.status;
+  const heldStatus = paidOut
+    ? itemStatusLabel('paid_to_finder')
+    : releasedTo
+      ? itemStatusLabel('released')
+      : item?.status === 'held'
+        ? itemStatusLabel('held')
+        : item?.status;
 
   return (
     <>
@@ -470,6 +532,16 @@ export default function ItemDetails() {
                       </span>
                     </p>
                   )}
+
+                  {paidOut && (
+                    <p className="status-note" role="status">
+                      <Icon name="check_circle" />
+                      <span>
+                        Cash reward paid to the finder. The item is no longer
+                        visible in public search or the cash reminders.
+                      </span>
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -508,6 +580,55 @@ export default function ItemDetails() {
                 </section>
               </div>
 
+              {paidOut && (
+                <section
+                  className="payout-receipt"
+                  aria-labelledby="payout-receipt-title"
+                >
+                  <h2 id="payout-receipt-title">
+                    <Icon name="ledger_crest" />
+                    Finder payout recorded
+                  </h2>
+                  <p className="staff-tools__lead">
+                    The full amount was handed to the finder under Civil Code
+                    Art. 719. This record cannot be edited from the counter.
+                  </p>
+                  <dl className="payout-receipt__facts">
+                    <div>
+                      <dt>Finder</dt>
+                      <dd>{paidOut.finderName}</dd>
+                    </div>
+                    <div>
+                      <dt>ID presented</dt>
+                      <dd>
+                        {paidOut.idType} &bull;&bull;&bull;&bull;
+                        {paidOut.idLast4}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Receipt number</dt>
+                      <dd className="payout-receipt__ref">
+                        {paidOut.receiptNumber}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Amount paid</dt>
+                      <dd>
+                        {formatPeso(paidOut.amount) ?? 'Amount on record'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Recorded by</dt>
+                      <dd>{paidOut.staff ?? 'This office'}</dd>
+                    </div>
+                    <div>
+                      <dt>Recorded at</dt>
+                      <dd>{formatLoggedDate(paidOut.at) ?? 'Just now'}</dd>
+                    </div>
+                  </dl>
+                </section>
+              )}
+
               {(canRelease || canTransfer) && (
                 <section className="staff-tools" aria-labelledby="staff-title">
                   <h2 id="staff-title">Staff controls</h2>
@@ -516,11 +637,21 @@ export default function ItemDetails() {
                     shown to the office holding this item.
                   </p>
 
+                  {rewardDue && (
+                    <FinderPayoutForm
+                      itemId={item.id}
+                      amount={cashHolding.cashAmount}
+                      defaultFinderName={cashHolding.finderName}
+                      onPaidOut={handlePaidOut}
+                    />
+                  )}
+
                   {canRelease && (
                     <form
                       className="staff-form"
                       aria-label="Release item to claimant"
                       onSubmit={handleRelease}
+                      noValidate
                     >
                       <h3>Release item to claimant</h3>
                       <p className="staff-tools__lead">
@@ -529,7 +660,7 @@ export default function ItemDetails() {
                         search and keeps the counter record traceable.
                       </p>
 
-                      {releasingCash && (
+                      {releasingCash && !rewardDue && (
                         <p className="cash-release-note">
                           <Icon name="info" />
                           <span>
@@ -542,6 +673,25 @@ export default function ItemDetails() {
                             This is added to the release notes when you confirm.
                           </span>
                         </p>
+                      )}
+
+                      {rewardDue && (
+                        <div className="art-720-notice" role="note">
+                          <p className="art-720-notice__title">
+                            <Icon name="warning" />
+                            Civil Code Art. 720 notice
+                          </p>
+                          <p>
+                            The owner can still claim this cash. The owner gives
+                            the finder one-tenth
+                            {ownerFinderReward
+                              ? ` (${ownerFinderReward} of ${formatPeso(cashHolding.cashAmount)})`
+                              : ' of the amount held'}
+                            , and the pending finder payout is cancelled.
+                            Record the reason and the reward receipt below
+                            before releasing.
+                          </p>
+                        </div>
                       )}
 
                       {cashCheckFailed && (
@@ -611,6 +761,64 @@ export default function ItemDetails() {
                           record the full ID number.
                         </p>
                       </div>
+
+                      {rewardDue && (
+                        <>
+                          <div className="field">
+                            <label
+                              className="field__label"
+                              htmlFor={cancelReasonId}
+                            >
+                              Pending payout cancellation reason
+                            </label>
+                            <textarea
+                              id={cancelReasonId}
+                              ref={cancelReasonRef}
+                              className="field__control field__control--area"
+                              value={cancelReason}
+                              onChange={(event) => {
+                                setCancelReason(event.target.value);
+                                setReleaseError('');
+                              }}
+                              maxLength={500}
+                              required
+                              disabled={releaseStatus === 'saving'}
+                            />
+                            <p className="field__hint">
+                              Why the finder payout is being cancelled, for the
+                              counter record.
+                            </p>
+                          </div>
+
+                          <div className="field">
+                            <label
+                              className="field__label"
+                              htmlFor={oneTenthReceiptId}
+                            >
+                              1/10th Finder Reward Receipt Number
+                            </label>
+                            <input
+                              id={oneTenthReceiptId}
+                              ref={oneTenthReceiptRef}
+                              className="field__control"
+                              type="text"
+                              value={oneTenthReceipt}
+                              onChange={(event) => {
+                                setOneTenthReceipt(event.target.value);
+                                setReleaseError('');
+                              }}
+                              autoComplete="off"
+                              maxLength={80}
+                              required
+                              disabled={releaseStatus === 'saving'}
+                            />
+                            <p className="field__hint">
+                              Receipt for the one-tenth reward the owner gave
+                              the finder.
+                            </p>
+                          </div>
+                        </>
+                      )}
 
                       <div className="field">
                         <label
