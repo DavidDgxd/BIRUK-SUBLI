@@ -968,9 +968,10 @@ as $$
         from unnest(input.tokens) as token
     ) as lexical
     where
-        -- Released/resolved rows (and the other terminal custody states) are
-        -- not live results, even though their embeddings remain stored.
-        items.status not in ('released', 'resolved', 'transferred', 'disposed')
+        -- Released/resolved rows (and the other terminal custody states, a
+        -- paid-out cash reward included) are not live results, even though
+        -- their embeddings remain stored.
+        items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
         and (public.mask_public_kind(items.category, items.is_cash) is null
              or lexical.lexical_score >= 0.5)
         and (filter_office is null or items.holding_office_id = filter_office)
@@ -1123,7 +1124,7 @@ as $$
         )::float as lexical_score
     ) as lexical
     where
-        items.status not in ('released', 'resolved', 'transferred', 'disposed')
+        items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
         and (public.mask_public_kind(items.category, items.is_cash) is null
              or lexical.lexical_score >= 0.5)
         and (filter_office is null or items.holding_office_id = filter_office)
@@ -1260,7 +1261,7 @@ as $$
         )::float as lexical_score
     ) as lexical
     where
-        items.status not in ('released', 'resolved', 'transferred', 'disposed')
+        items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
         and (
             (query_text_embedding is not null
              and (public.mask_public_kind(items.category, items.is_cash) is not null
@@ -1371,7 +1372,7 @@ as $$
     from public.items
     join public.offices on items.holding_office_id = offices.id
     where items.id = item_id_input
-      and items.status not in ('released', 'resolved', 'transferred', 'disposed');
+      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed');
 $$;
 
 revoke all on function public.get_item_public(uuid) from public;
