@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[2]
 CLOSE_KEY_SQL = ROOT / "supabase" / "migrations" / "20261115120000_lost_report_close_key.sql"
 STAFF_SQL = ROOT / "supabase" / "migrations" / "20261115120100_lost_report_staff_closure.sql"
 FLOOR_SQL = ROOT / "supabase" / "migrations" / "20261127120000_reverse_match_floor_closed_guard.sql"
+# US-34 adds 'paid_to_finder' to the same custody exclusion list.
+US34_SEARCH_SQL = (
+    ROOT / "supabase" / "migrations" / "20261129140000_us34_exclude_payout_from_search.sql"
+)
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
 
 
@@ -215,11 +219,11 @@ class MatchingExclusion(unittest.TestCase):
             self.assertIn("security definer", signature)
             self.assertIn("item_id uuid", signature)
             self.assertIn("match_threshold float default 0.68", signature)
-            self.assertIn(
-                "items.status not in ('released', 'resolved', 'transferred', "
-                "'disposed')",
-                fn,
-            )
+            # The terminal list may grow (US-34 adds 'paid_to_finder'), but the
+            # release exclusion itself must stay stated, not dropped.
+            self.assertIn("items.status not in (", fn)
+            self.assertIn("'released'", fn)
+            self.assertIn("'disposed'", fn)
             self.assertIn(
                 ">= greatest(coalesce(match_threshold, 0.68), 0.68)", fn
             )
@@ -237,7 +241,15 @@ class MatchingExclusion(unittest.TestCase):
 
 class SchemaMirror(unittest.TestCase):
     def test_ai_service_schema_matches_the_migrations(self):
-        migrations = MIGRATION_CLOSE_KEY + " " + MIGRATION_STAFF + " " + MIGRATION_FLOOR
+        migrations = (
+            MIGRATION_CLOSE_KEY
+            + " "
+            + MIGRATION_STAFF
+            + " "
+            + MIGRATION_FLOOR
+            + " "
+            + read(US34_SEARCH_SQL)
+        )
         for name in FUNCTIONS:
             self.assertEqual(
                 last_body(migrations, name),

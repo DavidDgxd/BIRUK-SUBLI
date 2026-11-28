@@ -3,9 +3,9 @@
 --
 -- US-15 made the public search RPCs state terminal custody states as
 -- exclusions instead of `status = 'held'`, so each new terminal status has to
--- be named. 'paid_to_finder' joins the list here in all three search paths and
--- in the public detail projection. Signatures, masking, SECURITY DEFINER and
--- ranking are unchanged.
+-- be named. 'paid_to_finder' joins the list here in all three search paths, the
+-- public detail projection, and the staff reverse-match RPC. Signatures,
+-- masking, SECURITY DEFINER and ranking are unchanged.
 --
 -- The staff held list and the US-28 reminders already read status = 'held',
 -- so they drop the row as soon as the payout commits.
@@ -159,3 +159,74 @@ as $$
 $$;
 revoke all on function public.get_item_public(uuid) from public;
 grant execute on function public.get_item_public(uuid) to anon, authenticated, service_role;
+
+-- The staff reverse-match RPC reads the same custody statuses. A paid-out item
+-- has left custody, so it must not be flagged against open lost reports either.
+-- Signature, SECURITY DEFINER, the 0.68 floor and the closed-report guard are
+-- unchanged from 20261127120000_reverse_match_floor_closed_guard.sql.
+create or replace function public.match_lost_reports (
+    item_id         uuid,
+    match_threshold float default 0.68,
+    match_count     int   default 5
+)
+returns table (
+    lost_report_id uuid,
+    ref_code       text,
+    description    text,
+    image_url      text,
+    area_route     text,
+    date_lost      date,
+    contact_info   text,
+    similarity     float
+)
+language sql stable
+security definer
+set search_path = public, pg_temp
+as $$
+    select
+        lr.id as lost_report_id,
+        lr.ref_code,
+        lr.description,
+        lr.image_url,
+        lr.area_route,
+        lr.date_lost,
+        lr.contact_info,
+        1 - (lr.embedding <=> items.embedding) as similarity
+    from public.items
+    cross join public.lost_reports lr
+    where items.id = item_id
+      -- An item outside this list has left custody (or never had a vector) and
+      -- is no longer a match target. Empty result, never an error. A paid-out
+      -- cash reward is as terminal as a release (US-34).
+      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+      and items.embedding is not null
+      -- A zero-norm embedding makes every cosine NaN, and NaN compares above
+      -- any floor and sorts first, so a row written by direct RPC probing that
+      -- never went through the AI service would flag on every intake. The 0.5
+      -- bound is not a semantic threshold: a healthy vector's self-distance is
+      -- exactly 0, a zero vector's is NaN, and NaN fails the `<` comparison, so
+      -- any small bound rejects only NaN on both sides.
+      and (items.embedding <=> items.embedding) < 0.5
+      and lr.status = 'open'
+      and lr.closed_at is null
+      and (lr.embedding <=> lr.embedding) < 0.5
+      and not exists (
+          select 1 from public.dismissed_matches dm
+          where dm.item_id = items.id and dm.lost_report_id = lr.id
+      )
+      -- Hard floor: callers may raise the bar but never drop below 0.68. A null
+      -- threshold falls back to the floor instead of bypassing it. The same
+      -- `>=` comparison as the search RPCs, so a row exactly at the floor is
+      -- treated the same way everywhere.
+      and (1 - (lr.embedding <=> items.embedding))
+          >= greatest(coalesce(match_threshold, 0.68), 0.68)
+    order by similarity desc
+    -- Clamp server-side: a null or oversized match_count cannot widen the
+    -- result past the intended 1..25 contact rows.
+    limit least(greatest(coalesce(match_count, 5), 1), 25);
+$$;
+
+revoke all on function public.match_lost_reports(uuid, double precision, integer)
+    from public, anon;
+grant execute on function public.match_lost_reports(uuid, double precision, integer)
+    to authenticated;

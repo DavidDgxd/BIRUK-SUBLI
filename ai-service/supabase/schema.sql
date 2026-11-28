@@ -1428,8 +1428,9 @@ as $$
     cross join public.lost_reports lr
     where items.id = item_id
       -- An item outside this list has left custody (or never had a vector) and
-      -- is no longer a match target. Empty result, never an error.
-      and items.status not in ('released', 'resolved', 'transferred', 'disposed')
+      -- is no longer a match target. Empty result, never an error. A paid-out
+      -- cash reward is as terminal as a release (US-34).
+      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
       and items.embedding is not null
       -- A zero-norm embedding makes every cosine NaN, and NaN compares above
       -- any floor and sorts first, so a row written by direct RPC probing that
@@ -1496,6 +1497,11 @@ grant execute on function public.dismiss_lost_report_match(uuid, uuid)
 -- finder payout and records the Art. 720 one-tenth reward (p_cancel_reason and
 -- p_one_tenth_reward_receipt_no). A paid-out item can no longer go to an owner.
 -- ============================================================================
+-- The parameter list changed in US-34, so the five-argument signature is
+-- dropped before the replacement is created. Leaving both in place makes every
+-- PostgREST call ambiguous, and re-applying this file must stay idempotent.
+drop function if exists public.release_item_at_counter(uuid, text, text, text, text);
+
 create or replace function public.release_item_at_counter(
     p_item_id uuid,
     p_releasing_office_id text,
@@ -2202,11 +2208,10 @@ on public.offices for select to public using (true);
 -- the public read policy is dropped and anon's SELECT privilege revoked. Public
 -- search goes exclusively through the SECURITY DEFINER match_items RPC, which
 -- returns only the safe projection. Staff and the seeding script keep access.
-revoke select on public.items from anon;
+revoke all on table public.items from anon;
 revoke select on public.items from public;
--- US-34: state the write privileges too. The payout record and finder ID
+-- US-34: keep the write privileges closed too. The payout record and finder ID
 -- suffix live on this table, so no anonymous client may write it either.
-revoke insert, update, delete on public.items from anon;
 revoke insert, update, delete on public.items from public;
 drop policy if exists "Public can view held items" on public.items;
 grant select on public.items to authenticated;

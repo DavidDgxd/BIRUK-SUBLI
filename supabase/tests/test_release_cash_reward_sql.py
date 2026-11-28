@@ -85,13 +85,9 @@ class PayoutRecord(unittest.TestCase):
 
     def test_anon_has_no_direct_items_access(self):
         for sql in (PAYOUT, SCHEMA):
-            revoked_everything = "revoke all on table public.items from anon;" in sql
-            revoked_each = (
-                "revoke select on public.items from anon;" in sql
-                and "revoke insert, update, delete on public.items from anon;" in sql
-            )
-            self.assertTrue(revoked_everything or revoked_each)
-            self.assertIn("revoke insert, update, delete on", sql)
+            # One form in both files: everything from anon, in one statement.
+            self.assertIn("revoke all on table public.items from anon;", sql)
+            self.assertNotIn("revoke select on public.items from anon;", sql)
             self.assertIn("public.items from public;", sql)
             self.assertTrue(
                 "grant select on public.items to authenticated;" in sql
@@ -179,11 +175,23 @@ class ReleaseCashRewardToFinder(unittest.TestCase):
 
 
 class OwnerClaimArt720(unittest.TestCase):
+    DROP = (
+        "drop function if exists public.release_item_at_counter"
+        "(uuid, text, text, text, text);"
+    )
+
     def test_old_five_argument_overload_is_dropped(self):
-        self.assertIn(
-            "drop function if exists public.release_item_at_counter(uuid, text, text, text, text);",
-            CLAIM,
-        )
+        for sql, path in ((CLAIM, "migration"), (SCHEMA, "schema.sql")):
+            self.assertIn(self.DROP, sql, path)
+            # The drop has to precede the seven-argument create, or PostgREST
+            # sees two overloads with the same named arguments and refuses.
+            drop_at = sql.index(self.DROP)
+            creates = [
+                m.start()
+                for m in DEFINITION.finditer(sql)
+                if m.group(1) == "release_item_at_counter"
+            ]
+            self.assertLess(drop_at, creates[-1], path)
 
     def test_new_parameters_are_optional(self):
         header = last_header(SCHEMA, "release_item_at_counter")
@@ -244,6 +252,26 @@ class ReadPathsExcludePayout(unittest.TestCase):
         for sql in (SEARCH, SCHEMA):
             body = last_body(sql, "get_item_public")
             self.assertIn(self.TERMINAL, body)
+
+    def test_reverse_match_excludes_paid_out_items(self):
+        for sql in (SEARCH, SCHEMA):
+            header = last_header(sql, "match_lost_reports")
+            body = last_body(sql, "match_lost_reports")
+            self.assertIn("security definer", header)
+            self.assertIn("set search_path = public, pg_temp", header)
+            self.assertIn(self.TERMINAL, body)
+            # The custody guard, closed-report filter and 0.68 floor stay.
+            self.assertIn("and (items.embedding <=> items.embedding) < 0.5", body)
+            self.assertIn("and lr.closed_at is null", body)
+            self.assertIn(
+                ">= greatest(coalesce(match_threshold, 0.68), 0.68)", body
+            )
+
+    def test_reverse_match_migration_matches_schema_body(self):
+        self.assertEqual(
+            last_body(SEARCH, "match_lost_reports"),
+            last_body(SCHEMA, "match_lost_reports"),
+        )
 
     def test_public_browse_only_lists_held_items(self):
         browse = last_body(SCHEMA, "list_public_items")
