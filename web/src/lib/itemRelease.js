@@ -56,9 +56,15 @@ function releaseError(error) {
 /**
  * Records an in-person release for an item held by the caller's office.
  *
+ * When the item is held cash whose six-month reward date has passed, the owner
+ * claim owes the finder one-tenth (Civil Code Art. 720). The caller signals
+ * that with cashRewardDue, and the cancellation reason and one-tenth reward
+ * receipt become required so the pending finder payout is recorded as cancelled.
+ *
  * Resolves to { claimantName, claimantIdRef } after the RPC commits. Throws
- * ItemReleaseError with code 'validation' (empty name/ID), 'forbidden' (caller
- * is not the holding office), 'duplicate' (already released), or 'db'.
+ * ItemReleaseError with code 'validation' (empty name/ID, or a missing Art. 720
+ * field), 'forbidden' (caller is not the holding office), 'duplicate' (already
+ * released, or already paid to the finder), or 'db'.
  * An abort propagates as-is so the caller can ignore it.
  */
 export async function releaseItemAtCounter({
@@ -67,6 +73,9 @@ export async function releaseItemAtCounter({
   claimantName,
   claimantIdRef,
   releaseNotes,
+  cancelReason,
+  oneTenthRewardReceiptNumber,
+  cashRewardDue = false,
   signal,
 } = {}) {
   const cleanItemId = (itemId ?? '').trim();
@@ -74,6 +83,8 @@ export async function releaseItemAtCounter({
   const cleanName = (claimantName ?? '').trim();
   const cleanIdRef = (claimantIdRef ?? '').trim();
   const cleanNotes = (releaseNotes ?? '').trim();
+  const cleanCancelReason = (cancelReason ?? '').trim();
+  const cleanRewardReceipt = (oneTenthRewardReceiptNumber ?? '').trim();
 
   if (!cleanItemId) {
     throw new ItemReleaseError('validation', 'An item id is required.');
@@ -90,6 +101,18 @@ export async function releaseItemAtCounter({
       'Enter the ID reference presented by the claimant.',
     );
   }
+  if (cashRewardDue && !cleanCancelReason) {
+    throw new ItemReleaseError(
+      'validation',
+      'Enter the reason the pending finder payout is cancelled.',
+    );
+  }
+  if (cashRewardDue && !cleanRewardReceipt) {
+    throw new ItemReleaseError(
+      'validation',
+      'Enter the receipt number for the 1/10th finder reward.',
+    );
+  }
 
   let query = supabase.rpc('release_item_at_counter', {
     p_item_id: cleanItemId,
@@ -97,6 +120,8 @@ export async function releaseItemAtCounter({
     p_claimant_name: cleanName,
     p_claimant_id_ref: cleanIdRef,
     p_release_notes: cleanNotes || null,
+    p_cancel_reason: cashRewardDue ? cleanCancelReason : null,
+    p_one_tenth_reward_receipt_no: cashRewardDue ? cleanRewardReceipt : null,
   });
   if (signal) query = query.abortSignal(signal);
 

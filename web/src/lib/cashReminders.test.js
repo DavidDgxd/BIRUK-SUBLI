@@ -68,9 +68,14 @@ describe('listCashReminders', () => {
 describe('fetchCashHolding', () => {
   beforeEach(() => from.mockReset());
 
-  it('reads is_cash and the amount for one item', async () => {
+  it('reads is_cash, the amount, and the US-34 payout context', async () => {
     const query = chain({
-      data: { is_cash: true, cash_amount: '1500.00' },
+      data: {
+        is_cash: true,
+        cash_amount: '1500.00',
+        reward_date: '2026-05-20',
+        finder_name: 'Ana Reyes',
+      },
       error: null,
     });
     from.mockReturnValue(query);
@@ -78,9 +83,13 @@ describe('fetchCashHolding', () => {
     await expect(fetchCashHolding('item-1')).resolves.toEqual({
       isCash: true,
       cashAmount: 1500,
+      rewardDate: '2026-05-20',
+      finderName: 'Ana Reyes',
     });
     expect(from).toHaveBeenCalledWith('items');
-    expect(query.select).toHaveBeenCalledWith('is_cash, cash_amount');
+    expect(query.select).toHaveBeenCalledWith(
+      'is_cash, cash_amount, reward_date, finder_name',
+    );
     expect(query.eq).toHaveBeenCalledWith('id', 'item-1');
   });
 
@@ -89,6 +98,8 @@ describe('fetchCashHolding', () => {
     await expect(fetchCashHolding('item-1')).resolves.toEqual({
       isCash: false,
       cashAmount: null,
+      rewardDate: null,
+      finderName: '',
     });
   });
 });

@@ -38,6 +38,8 @@ describe('releaseItemAtCounter', () => {
       p_claimant_name: 'Maria Santos',
       p_claimant_id_ref: 'UMID-4921',
       p_release_notes: 'Authorization letter on file.',
+      p_cancel_reason: null,
+      p_one_tenth_reward_receipt_no: null,
     });
   });
 
@@ -91,4 +93,43 @@ describe('releaseItemAtCounter', () => {
       code: 'duplicate',
     });
   });
+
+  it('sends the Art. 720 cancellation and reward receipt for a past-due cash claim', async () => {
+    rpc.mockReturnValue(resolvedRpc());
+
+    await releaseItemAtCounter({
+      ...baseRelease,
+      cancelReason: '  Owner claimed within the claim window.  ',
+      oneTenthRewardReceiptNumber: ' OR-720-0042 ',
+      cashRewardDue: true,
+    });
+
+    expect(rpc).toHaveBeenCalledWith(
+      'release_item_at_counter',
+      expect.objectContaining({
+        p_cancel_reason: 'Owner claimed within the claim window.',
+        p_one_tenth_reward_receipt_no: 'OR-720-0042',
+      }),
+    );
+  });
+
+  it.each([
+    ['cancellation reason', { cancelReason: '   ' }],
+    ['1/10th reward receipt', { oneTenthRewardReceiptNumber: '' }],
+  ])(
+    'rejects a missing Art. 720 %s before the RPC',
+    async (_label, change) => {
+      await expect(
+        releaseItemAtCounter({
+          ...baseRelease,
+          cancelReason: 'Owner claimed.',
+          oneTenthRewardReceiptNumber: 'OR-720-0042',
+          cashRewardDue: true,
+          ...change,
+        }),
+      ).rejects.toMatchObject({ name: 'ItemReleaseError', code: 'validation' });
+
+      expect(rpc).not.toHaveBeenCalled();
+    },
+  );
 });
