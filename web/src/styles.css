@@ -2688,6 +2688,109 @@ textarea {
   color: var(--warning);
 }
 
+/* Finder cash reward payout (US-34) -------------------------------------- */
+
+.finder-payout {
+  border-inline-start: 4px solid var(--primary);
+}
+
+.finder-payout__amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+
+.finder-payout__amount span {
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+
+.finder-payout__amount strong {
+  font-family: var(--font-display);
+  font-size: var(--text-title);
+}
+
+.finder-payout__id {
+  max-inline-size: 8rem;
+  font-family: var(--font-mono);
+  letter-spacing: 0.25em;
+}
+
+.art-720-notice {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--warning-wash);
+  color: var(--ink);
+}
+
+.art-720-notice__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-strong);
+}
+
+.art-720-notice .icon {
+  flex: none;
+  color: var(--warning);
+}
+
+.payout-receipt {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-5);
+  max-inline-size: 46rem;
+  padding: var(--space-4);
+  border: var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-elevated);
+}
+
+.payout-receipt h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-title);
+}
+
+.payout-receipt__facts {
+  display: grid;
+  gap: var(--space-2) var(--space-4);
+}
+
+.payout-receipt__facts dt {
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+
+.payout-receipt__facts dd {
+  overflow-wrap: anywhere;
+}
+
+.payout-receipt__ref {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.04em;
+}
+
+@media (min-width: 600px) {
+  .payout-receipt {
+    padding: var(--space-5);
+  }
+
+  .payout-receipt__facts {
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  }
+}
+
 /* Counter lost-report closure (US-33) ------------------------------------ */
 
 .counter-close {
