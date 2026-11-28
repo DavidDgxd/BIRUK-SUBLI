@@ -1,6 +1,8 @@
+import AxeBuilder from '@axe-core/playwright';
 import { test, expect, openRoute, OFFICE } from './fixtures.js';
 
 const ITEM_ID = '77777777-7777-7777-7777-777777777777';
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 async function openCashItem(
   page,
@@ -247,5 +249,39 @@ test.describe('finder cash reward payout (US-34)', () => {
     await expect(
       page.getByRole('form', { name: 'Release item to claimant' }),
     ).toHaveCount(0);
+  });
+});
+
+test.describe('finder payout accessibility', () => {
+  test.use({ signedInAs: 'office' });
+
+  test('the payout panel and Art. 720 notice pass axe in both themes', async ({
+    page,
+  }) => {
+    await openCashItem(page);
+
+    const payoutPanel = page.getByRole('form', {
+      name: 'Release cash reward to finder',
+    });
+    await expect(payoutPanel).toBeVisible();
+    await expect(page.locator('.art-720-notice')).toBeVisible();
+
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme });
+
+      const results = await new AxeBuilder({ page })
+        .withTags(WCAG_TAGS)
+        .include('form[aria-label="Release cash reward to finder"]')
+        .include('.art-720-notice')
+        .analyze();
+
+      const summary = results.violations.map(
+        (violation) =>
+          `${theme} ${violation.id}: ${violation.nodes
+            .map((node) => node.target.join(' '))
+            .join(', ')}`,
+      );
+      expect(summary).toEqual([]);
+    }
   });
 });
