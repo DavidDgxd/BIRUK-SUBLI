@@ -3,8 +3,10 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import SiteHeader from '../components/SiteHeader.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
 import FinderPayoutForm from '../components/FinderPayoutForm.jsx';
+import { PayoutReceipt, ReleaseRecord } from '../components/CustodyRecord.jsx';
 import Icon from '../components/Icon.jsx';
 import { useStaffAuth } from '../context/StaffAuthContext.jsx';
+import { fetchCustodyRecord } from '../lib/itemCustody.js';
 import { fetchPublicItem } from '../lib/itemDetails.js';
 import { releaseItemAtCounter } from '../lib/itemRelease.js';
 import {
@@ -77,7 +79,7 @@ export default function ItemDetails() {
   const { state } = useLocation();
   const navigate = useNavigate();
 
-  const { office: staffOffice } = useStaffAuth();
+  const { office: staffOffice, status: staffStatus } = useStaffAuth();
 
   const [attempt, setAttempt] = useState(0);
   const [outcome, setOutcome] = useState(null); // { key, item } or { key, error }
@@ -98,6 +100,7 @@ export default function ItemDetails() {
   const [oneTenthReceipt, setOneTenthReceipt] = useState('');
   const [paidOut, setPaidOut] = useState(null);
   const [cashHolding, setCashHolding] = useState(null); // { itemId, isCash, cashAmount, rewardDate, finderName, failed }
+  const [custody, setCustody] = useState(null); // { key, record } or { key, error }
   const headingRef = useRef(null);
   const transferSelectId = useId();
   const releaseNameRef = useRef(null);
@@ -160,6 +163,47 @@ export default function ItemDetails() {
   const error = loading ? null : outcome.error;
   const item = loading ? null : (outcome.item ?? null);
   const holdingOfficeId = item?.holding_office_id ?? null;
+
+  // #158: a paid-out or released item is a 404 in the public view. The office
+  // holding it can still read its custody record; the server decides who may.
+  const publicMissing = error?.code === 'not-found';
+  const staffOfficeId = staffOffice?.id ?? null;
+
+  useEffect(() => {
+    if (!publicMissing || !staffOfficeId) return undefined;
+
+    const controller = new AbortController();
+    fetchCustodyRecord(id, controller.signal)
+      .then((record) => {
+        if (!controller.signal.aborted) setCustody({ key, record });
+      })
+      .catch((custodyError) => {
+        if (controller.signal.aborted || custodyError.name === 'AbortError') {
+          return;
+        }
+        // Another office (or a lapsed session) is refused on the server and
+        // sees the same 404 as the public. Only a real failure is an error.
+        if (custodyError.code === 'forbidden') {
+          setCustody({ key, record: null });
+          return;
+        }
+        if (import.meta.env.DEV) console.error('[ItemDetails] custody', custodyError);
+        setCustody({ key, error: custodyError });
+      });
+
+    return () => controller.abort();
+  }, [publicMissing, staffOfficeId, id, key]);
+
+  const custodyLoaded = custody?.key === key;
+  const custodyPending =
+    publicMissing &&
+    (staffStatus === 'loading' || (Boolean(staffOfficeId) && !custodyLoaded));
+  const custodyRecord =
+    publicMissing && staffOfficeId && custodyLoaded ? custody.record : null;
+  const custodyError =
+    publicMissing && staffOfficeId && custodyLoaded ? custody.error : null;
+  const showNotFound =
+    publicMissing && !custodyPending && !custodyRecord && !custodyError;
 
   const canTransfer = Boolean(
     item &&
@@ -423,7 +467,7 @@ export default function ItemDetails() {
             </Link>
           )}
 
-          {loading && (
+          {(loading || custodyPending) && (
             <>
               <h1 className="visually-hidden">Item details</h1>
               <p className="loading" role="status">
@@ -433,7 +477,7 @@ export default function ItemDetails() {
             </>
           )}
 
-          {error?.code === 'not-found' && (
+          {showNotFound && (
             <section className="state" role="status">
               <h1>Item not found</h1>
               <p className="state__text">{ERROR_COPY['not-found']}</p>
@@ -449,14 +493,14 @@ export default function ItemDetails() {
             </section>
           )}
 
-          {error && error.code !== 'not-found' && (
+          {((error && error.code !== 'not-found') || custodyError) && (
             <section className="state state--error" role="alert">
               <h1>Something went wrong</h1>
               <p className="state__text">
-                {ERROR_COPY[error.code] ?? ERROR_COPY.db}
+                {ERROR_COPY[(custodyError ?? error).code] ?? ERROR_COPY.db}
               </p>
               {import.meta.env.DEV && (
-                <p className="state__debug">{error.message}</p>
+                <p className="state__debug">{(custodyError ?? error).message}</p>
               )}
               <div className="state__actions">
                 <button
@@ -473,6 +517,41 @@ export default function ItemDetails() {
                 </Link>
               </div>
             </section>
+          )}
+
+          {custodyRecord && (
+            <>
+              <div className="item-summary">
+                <p className="item-status">
+                  <span className="dot" aria-hidden="true" />
+                  {itemStatusLabel(custodyRecord.status)}
+                </p>
+                <h1 tabIndex={-1} ref={headingRef}>
+                  {custodyRecord.title}
+                </h1>
+                <p className="item-meta">
+                  {custodyRecord.category}. Reference {custodyRecord.refCode}.
+                  Held at {custodyRecord.holdingOfficeName}.
+                </p>
+                <p className="status-note">
+                  <Icon name="lock" />
+                  <span>
+                    Staff record for the holding office. This item has left
+                    custody, so the public link shows “Item not found”.
+                  </span>
+                </p>
+              </div>
+
+              {custodyRecord.payout && (
+                <PayoutReceipt payout={custodyRecord.payout} />
+              )}
+              {custodyRecord.release && (
+                <ReleaseRecord
+                  release={custodyRecord.release}
+                  ownerClaim={custodyRecord.ownerClaim}
+                />
+              )}
+            </>
           )}
 
           {item && (
@@ -580,54 +659,7 @@ export default function ItemDetails() {
                 </section>
               </div>
 
-              {paidOut && (
-                <section
-                  className="payout-receipt"
-                  aria-labelledby="payout-receipt-title"
-                >
-                  <h2 id="payout-receipt-title">
-                    <Icon name="ledger_crest" />
-                    Finder payout recorded
-                  </h2>
-                  <p className="staff-tools__lead">
-                    The full amount was handed to the finder under Civil Code
-                    Art. 719. This record cannot be edited from the counter.
-                  </p>
-                  <dl className="payout-receipt__facts">
-                    <div>
-                      <dt>Finder</dt>
-                      <dd>{paidOut.finderName}</dd>
-                    </div>
-                    <div>
-                      <dt>ID presented</dt>
-                      <dd>
-                        {paidOut.idType} &bull;&bull;&bull;&bull;
-                        {paidOut.idLast4}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Receipt number</dt>
-                      <dd className="payout-receipt__ref">
-                        {paidOut.receiptNumber}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Amount paid</dt>
-                      <dd>
-                        {formatPeso(paidOut.amount) ?? 'Amount on record'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Recorded by</dt>
-                      <dd>{paidOut.staff ?? 'This office'}</dd>
-                    </div>
-                    <div>
-                      <dt>Recorded at</dt>
-                      <dd>{formatLoggedDate(paidOut.at) ?? 'Just now'}</dd>
-                    </div>
-                  </dl>
-                </section>
-              )}
+              {paidOut && <PayoutReceipt payout={paidOut} />}
 
               {(canRelease || canTransfer) && (
                 <section className="staff-tools" aria-labelledby="staff-title">
