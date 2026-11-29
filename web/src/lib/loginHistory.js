@@ -1,3 +1,4 @@
+import { csvCell } from './csv.js';
 import { supabase } from './supabase.js';
 
 /** code: 'forbidden' | 'db' */
@@ -244,13 +245,6 @@ const CSV_COLUMNS = [
   ['Failure reason', (row) => row.failureLabel ?? ''],
   ['Device', (row) => row.deviceLabel],
 ];
-
-/** Escapes one CSV cell. Formula prefixes are neutralised with a quote. */
-function csvCell(value) {
-  const text = String(value ?? '');
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
 
 /** CSV for the rows already on screen: visible columns only, no user ids. */
 export function buildLoginHistoryCsv(rows) {

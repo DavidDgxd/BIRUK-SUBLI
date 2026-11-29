@@ -1863,7 +1863,9 @@ grant select on public.staff_reminders_view to authenticated;
 
 -- ============================================================================
 -- 11. RPC: CENTRAL ADMINISTRATIVE USAGE REPORT
--- Compiles custodial metrics across offices without exposing private citizen data.
+-- Per-office counts for US-30: logged, released to owner, paid to finder
+-- (US-34) and currently held. Counts only, no private citizen data. The
+-- migration is supabase/migrations/20261129150000_us30_usage_report.sql.
 -- ============================================================================
 create or replace function public.get_usage_report(
     p_start_date date,
@@ -1875,8 +1877,8 @@ returns table (
     office_name text,
     items_logged bigint,
     items_released bigint,
-    items_currently_held bigint,
-    avg_days_held numeric
+    items_paid_to_finder bigint,
+    items_currently_held bigint
 )
 language plpgsql
 stable
@@ -1884,26 +1886,54 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-    -- The usage report spans every office and exposes aggregate custody data,
-    -- so it is reserved for the central admin. Ordinary office logins only see
-    -- their own held items through the counter pages.
+    -- The report spans every office, so it is reserved for the central admin.
+    -- The role check runs before validation so non-admins get one answer.
     if coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') <> 'central_admin' then
         raise exception 'Only the central admin can view the usage report.'
             using errcode = '42501';
     end if;
 
+    if p_start_date is null or p_end_date is null or p_start_date > p_end_date then
+        raise exception 'The report needs a start date on or before its end date.'
+            using errcode = '22023';
+    end if;
+
+    -- One scalar count per column, so the four office attributions never
+    -- multiply each other through a shared join.
     return query
         select
-            o.id as office_id,
-            o.name as office_name,
-            count(i.id) filter (where i.date_received between p_start_date and p_end_date) as items_logged,
-            count(i.id) filter (where i.released_at::date between p_start_date and p_end_date) as items_released,
-            count(i.id) filter (where i.status = 'held') as items_currently_held,
-            round(coalesce(avg(i.released_at::date - i.date_received) filter (where i.status = 'released'), 0), 1) as avg_days_held
+            o.id,
+            o.name,
+            (
+                select count(*)
+                from public.items i
+                where i.logging_office_id = o.id
+                  and i.date_received between p_start_date and p_end_date
+            ),
+            (
+                select count(*)
+                from public.items i
+                where i.releasing_office_id = o.id
+                  and i.status = 'released'
+                  and (i.released_at at time zone 'Asia/Manila')::date
+                      between p_start_date and p_end_date
+            ),
+            (
+                select count(*)
+                from public.items i
+                where i.finder_payout_by = o.id
+                  and i.status = 'paid_to_finder'
+                  and (i.finder_payout_at at time zone 'Asia/Manila')::date
+                      between p_start_date and p_end_date
+            ),
+            (
+                select count(*)
+                from public.items i
+                where i.holding_office_id = o.id
+                  and i.status = 'held'
+            )
         from public.offices o
-        left join public.items i on o.id = i.holding_office_id
-        where (p_office_id is null or o.id = p_office_id)
-        group by o.id, o.name
+        where p_office_id is null or o.id = p_office_id
         order by o.name;
 end;
 $$;
