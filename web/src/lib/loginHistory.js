@@ -159,6 +159,24 @@ export function manilaCalendarDay(value) {
   return Number.isNaN(parsed.getTime()) ? null : MANILA_DATE.format(parsed);
 }
 
+const MANILA_TIME = new Intl.DateTimeFormat('en-PH', {
+  timeZone: 'Asia/Manila',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+/**
+ * A timestamp on the Asia/Manila clock, so a row always sits on the same
+ * campus day the date filters use, whatever the browser's timezone.
+ */
+export function formatManilaTime(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : MANILA_TIME.format(date);
+}
+
 /** A date input value as the start or end of that Manila day, in UTC ISO. */
 export function manilaDateBoundary(value, endOfDay) {
   const day = manilaCalendarDay(value);

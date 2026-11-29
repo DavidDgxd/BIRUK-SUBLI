@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import Icon from './Icon.jsx';
 import { listOffices } from '../lib/offices.js';
-import { buildLoginHistoryCsv, fetchLoginHistory, loginHistoryCsvFilename, pruneLoginHistory } from '../lib/loginHistory.js';
+import { buildLoginHistoryCsv, fetchLoginHistory, formatManilaTime, loginHistoryCsvFilename, pruneLoginHistory } from '../lib/loginHistory.js';
 
 /*
  * Login history table and filters (US-37).
@@ -23,18 +23,6 @@ const EMPTY_FILTERS = {
   from: '',
   to: '',
 };
-
-function formatWhen(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 export default function LoginHistoryPanel({ active = true }) {
   const [offices, setOffices] = useState([]);
@@ -402,7 +390,7 @@ export default function LoginHistoryPanel({ active = true }) {
                     data-label="When"
                   >
                     <time dateTime={row.occurredAt}>
-                      {formatWhen(row.occurredAt)}
+                      {formatManilaTime(row.occurredAt)}
                     </time>
                   </div>
                   <div
