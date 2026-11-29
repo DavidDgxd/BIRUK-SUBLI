@@ -41,12 +41,12 @@ def body(sql, name):
 
 BASE = read(MIGRATIONS / "20261126120000_us37_login_history.sql")
 MIGRATION = read(MIGRATIONS / "20261127150000_us37_login_history_hardening.sql")
-RETENTION = read(MIGRATIONS / "20261127170000_login_history_retention.sql")
+PRUNE_AUDIT = read(MIGRATIONS / "20261129190000_login_history_prune_audit.sql")
 BUCKETED = read(MIGRATIONS / "20261129170000_login_history_bucketed_rate_limit.sql")
 SCHEMA = read(SCHEMA_SQL)
 TABLE_SHIPPED = (BASE, SCHEMA)
 SHIPPED = (MIGRATION, SCHEMA)
-PRUNE_SHIPPED = (RETENTION, SCHEMA)
+PRUNE_SHIPPED = (PRUNE_AUDIT, SCHEMA)
 # #154 replaced record_login_attempt; the read RPC is still the hardening one.
 WRITE_SHIPPED = (BUCKETED, SCHEMA)
 FUNCTIONS = ("record_login_attempt", "admin_list_login_history")
@@ -396,8 +396,52 @@ class RetentionRpc(unittest.TestCase):
             self.assertIn(
                 "coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') <> "
                 "'central_admin'", fn)
-            self.assertIn("p_retain_days is null or p_retain_days < 1", fn)
+            # #155: the server enforces the same 30-day floor as the UI.
+            self.assertIn("p_retain_days is null or p_retain_days < 30", fn)
+            self.assertNotIn("p_retain_days is null or p_retain_days < 1", fn)
             self.assertIn("errcode = '22023'", fn)
+
+    def test_prune_writes_an_audit_row_inside_the_same_call(self):
+        for sql in PRUNE_SHIPPED:
+            fn = body(sql, "admin_prune_login_history")
+            self.assertIn(
+                "insert into public.login_history_prune_audit "
+                "(pruned_by, retain_days, deleted_count)", fn)
+            self.assertIn(
+                "values (auth.uid(), p_retain_days, v_deleted)", fn)
+            self.assertLess(
+                fn.index("get diagnostics v_deleted = row_count"),
+                fn.index("insert into public.login_history_prune_audit"),
+            )
+            self.assertLess(
+                fn.index("insert into public.login_history_prune_audit"),
+                fn.index("return v_deleted"),
+            )
+
+    def test_prune_audit_table_is_private(self):
+        for sql in PRUNE_SHIPPED:
+            self.assertIn(
+                "create table if not exists public.login_history_prune_audit ( "
+                "id uuid primary key default gen_random_uuid(), "
+                "pruned_at timestamptz not null default now(), "
+                "pruned_by uuid null references auth.users(id) on delete set null, "
+                "retain_days integer not null check (retain_days >= 30), "
+                "deleted_count bigint not null check (deleted_count >= 0) )",
+                sql,
+            )
+            self.assertIn(
+                "alter table public.login_history_prune_audit enable row level security",
+                sql,
+            )
+            self.assertIn(
+                "revoke all on table public.login_history_prune_audit "
+                "from public, anon, authenticated",
+                sql,
+            )
+            self.assertNotRegex(
+                sql,
+                r"grant [a-z, ]+ on (table )?public\.login_history_prune_audit",
+            )
 
     def test_prune_rpc_deletes_and_grants_authenticated_only(self):
         for sql in PRUNE_SHIPPED:
@@ -435,7 +479,7 @@ class SchemaMirror(unittest.TestCase):
         name = "admin_prune_login_history"
         for part in (header, body):
             self.assertEqual(
-                part(RETENTION, name),
+                part(PRUNE_AUDIT, name),
                 part(SCHEMA, name),
                 f"{name} drifted between the migration and schema.sql",
             )

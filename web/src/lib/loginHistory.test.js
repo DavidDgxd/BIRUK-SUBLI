@@ -386,7 +386,7 @@ describe('CSV export', () => {
   it('exports only the visible table columns', () => {
     const csv = buildLoginHistoryCsv([mapped]);
     expect(csv.split('\r\n')[0]).toBe(
-      'When,Office or account,Role,Status,Failure reason,Device',
+      'When (UTC),Office or account,Role,Status,Failure reason,Device',
     );
     expect(csv).toContain('University of Baguio Security Office');
     expect(csv).toContain('Office staff');
@@ -422,6 +422,12 @@ describe('pruneLoginHistory', () => {
     expect(rpc).toHaveBeenCalledWith('admin_prune_login_history', {
       p_retain_days: 30,
     });
+  });
+
+  it('never sends a window below the server minimum', async () => {
+    rpc.mockReturnValue(resolved({ data: 0 }));
+    await pruneLoginHistory({ retainDays: 1 });
+    expect(rpc.mock.calls[0][1].p_retain_days).toBe(30);
   });
 
   it('reports a 42501 as forbidden and other failures as db', async () => {
