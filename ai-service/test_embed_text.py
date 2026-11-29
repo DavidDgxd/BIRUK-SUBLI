@@ -30,7 +30,8 @@ class FakeVector:
         self._size = size
 
     def tolist(self):
-        return [0.0] * self._size
+        # A unit vector: an all-zero one is now refused (#152).
+        return [1.0] + [0.0] * (self._size - 1)
 
 
 class FakeModel:
