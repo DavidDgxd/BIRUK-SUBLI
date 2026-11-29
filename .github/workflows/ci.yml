@@ -274,3 +274,14 @@ jobs:
         run: |
           psql -h localhost -p 5433 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f supabase/tests/match_items_masking.sql
+
+      # Runs as the authenticated role to prove the #163 items policy. It gets a
+      # fresh database because the masking test above leaves its own offices and
+      # items tables behind.
+      - name: Items RLS scope tests
+        env:
+          PGPASSWORD: postgres
+        run: |
+          createdb -h localhost -p 5433 -U postgres items_rls_scope
+          psql -h localhost -p 5433 -U postgres -d items_rls_scope -v ON_ERROR_STOP=1 \
+            -f supabase/tests/items_rls_scope.sql
