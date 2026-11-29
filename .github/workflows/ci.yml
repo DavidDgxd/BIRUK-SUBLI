@@ -285,3 +285,15 @@ jobs:
           createdb -h localhost -p 5433 -U postgres items_rls_scope
           psql -h localhost -p 5433 -U postgres -d items_rls_scope -v ON_ERROR_STOP=1 \
             -f supabase/tests/items_rls_scope.sql
+
+      # A separate database: the masking test already creates public.offices in
+      # the postgres database, and the login-history test creates its own
+      # public.offices/auth stand-ins.
+      - name: Login-history rate-limit tests
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5433 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c 'create database login_history_test'
+          psql -h localhost -p 5433 -U postgres -d login_history_test -v ON_ERROR_STOP=1 \
+            -f supabase/tests/login_history_rate_limit.sql

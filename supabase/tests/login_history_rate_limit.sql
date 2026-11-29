@@ -55,7 +55,8 @@ begin
     end if;
 
     -- 2. Per IP: one source rotating account names stops at 30 rows. The ten
-    -- dropped attempts above never reached the IP bucket, so 20 more fit.
+    -- kept attempts above used ten IP slots (the five dropped ones never
+    -- reached the bucket), so 20 more fit.
     for i in 1..40 loop
         perform public.record_login_attempt('rotating-' || i || '@example.com', 'failed', 'invalid_credentials');
     end loop;
