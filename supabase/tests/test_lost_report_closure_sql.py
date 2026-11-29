@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CLOSE_KEY_SQL = ROOT / "supabase" / "migrations" / "20261115120000_lost_report_close_key.sql"
 STAFF_SQL = ROOT / "supabase" / "migrations" / "20261115120100_lost_report_staff_closure.sql"
-FLOOR_SQL = ROOT / "supabase" / "migrations" / "20261127120000_reverse_match_floor_closed_guard.sql"
+FLOOR_SQL = ROOT / "supabase" / "migrations" / "20261127051448_reverse_match_floor_closed_guard.sql"
 # US-34 adds 'paid_to_finder' to the same custody exclusion list.
 US34_SEARCH_SQL = (
     ROOT / "supabase" / "migrations" / "20261129140000_us34_exclude_payout_from_search.sql"

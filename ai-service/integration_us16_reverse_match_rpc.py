@@ -22,7 +22,7 @@ then apply the migration; a plain `supabase db reset` applies only
     psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \\
         -f ai-service/supabase/schema.sql \\
         -f supabase/migrations/20261119120000_us16_reverse_match_intake.sql \\
-        -f supabase/migrations/20261127120000_reverse_match_floor_closed_guard.sql
+        -f supabase/migrations/20261127051448_reverse_match_floor_closed_guard.sql
 
 The suite skips cleanly when the stack is not reachable, and the parity test's
 database half additionally skips when no `psql` client can read `pg_proc`
@@ -81,7 +81,7 @@ FLOOR_MIGRATION_SQL = os.path.join(
     REPO_ROOT,
     "supabase",
     "migrations",
-    "20261127120000_reverse_match_floor_closed_guard.sql",
+    "20261127051448_reverse_match_floor_closed_guard.sql",
 )
 FUNCTIONS = (
     "match_lost_reports",
@@ -240,7 +240,7 @@ def setUpModule():
             "ai-service/supabase/schema.sql, then apply "
             "supabase/migrations/20261119120000_us16_reverse_match_intake.sql "
             "and "
-            "supabase/migrations/20261127120000_reverse_match_floor_closed_guard.sql; "
+            "supabase/migrations/20261127051448_reverse_match_floor_closed_guard.sql; "
             "or export SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, and "
             "SUPABASE_JWT_SECRET"
         )
