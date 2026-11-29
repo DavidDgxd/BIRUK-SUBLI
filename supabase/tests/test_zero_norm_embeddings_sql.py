@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 MIGRATION_PATH = (
     ROOT / "supabase" / "migrations" / "20261129160000_reject_zero_norm_embeddings.sql"
 )
+TWO_TOWER_PATH = (
+    ROOT / "supabase" / "migrations" / "20261130040000_issue151_reverse_match_two_tower.sql"
+)
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
 SEARCH_RPCS = ("match_items", "match_items_hybrid", "match_items_two_tower")
 
@@ -37,6 +40,7 @@ def last_body(sql, name):
 
 
 MIGRATION = read(MIGRATION_PATH)
+TWO_TOWER = read(TWO_TOWER_PATH)
 SCHEMA = read(SCHEMA_SQL)
 SHIPPED = (MIGRATION, SCHEMA)
 
@@ -91,29 +95,38 @@ class SearchGuards(unittest.TestCase):
 
 class WriteGuards(unittest.TestCase):
     def test_trigger_rejects_zero_vectors_with_22023(self):
-        for sql in SHIPPED:
+        # Issue #151 redefines the guard so lost_reports' new columns are
+        # checked as well; the canonical schema carries that body.
+        for sql in (TWO_TOWER, SCHEMA):
             fn = last_body(sql, "reject_zero_norm_embeddings")
             self.assertIn(
                 "if new.embedding is not null and vector_norm(new.embedding) = 0 then", fn
             )
             self.assertIn("vector_norm(new.text_embedding) = 0", fn)
             self.assertIn("vector_norm(new.image_embedding) = 0", fn)
-            self.assertIn("if tg_table_name = 'items' then", fn)
+            self.assertIn("if tg_table_name in ('items', 'lost_reports') then", fn)
             self.assertEqual(fn.count("errcode = '22023'"), 2)
 
     def test_every_vector_table_has_the_trigger(self):
-        for sql in SHIPPED:
-            for table, columns in (
-                ("items", "embedding, text_embedding, image_embedding"),
-                ("lost_reports", "embedding"),
-                ("found_reports", "embedding"),
-            ):
-                self.assertIn(
-                    f"create trigger {table}_reject_zero_norm_embeddings "
-                    f"before insert or update of {columns} on public.{table} "
-                    "for each row execute function public.reject_zero_norm_embeddings()",
-                    sql,
-                )
+        # The last definition of each trigger is what ships.
+        for table, columns in (
+            ("items", "embedding, text_embedding, image_embedding"),
+            ("lost_reports", "embedding, text_embedding, image_embedding"),
+            ("found_reports", "embedding"),
+        ):
+            self.assertIn(
+                f"create trigger {table}_reject_zero_norm_embeddings "
+                f"before insert or update of {columns} on public.{table} "
+                "for each row execute function public.reject_zero_norm_embeddings()",
+                SCHEMA,
+            )
+        self.assertIn(
+            "create trigger lost_reports_reject_zero_norm_embeddings "
+            "before insert or update of embedding, text_embedding, image_embedding "
+            "on public.lost_reports "
+            "for each row execute function public.reject_zero_norm_embeddings()",
+            TWO_TOWER,
+        )
 
 
 class Cleanup(unittest.TestCase):
@@ -139,8 +152,15 @@ class Cleanup(unittest.TestCase):
 
 class SchemaMirror(unittest.TestCase):
     def test_guards_match_the_migration(self):
-        for name in ("cosine_similarity_or_null", "reject_zero_norm_embeddings"):
-            self.assertEqual(last_body(MIGRATION, name), last_body(SCHEMA, name), name)
+        self.assertEqual(
+            last_body(MIGRATION, "cosine_similarity_or_null"),
+            last_body(SCHEMA, "cosine_similarity_or_null"),
+        )
+        # Issue #151 adds lost_reports' two-tower columns to the guard.
+        self.assertEqual(
+            last_body(TWO_TOWER, "reject_zero_norm_embeddings"),
+            last_body(SCHEMA, "reject_zero_norm_embeddings"),
+        )
 
     def test_guards_are_defined_before_the_search_rpcs(self):
         self.assertLess(

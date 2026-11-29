@@ -777,6 +777,11 @@ create table if not exists public.lost_reports (
     date_lost date not null,
     contact_info text,                                 -- Staff-visible contact for notification
     embedding vector(512) not null,                    -- Pre-calculated vector for background matching
+    -- Issue #151: per-modality reverse-match vectors, mirroring items. Text is
+    -- BGE (384) over the description; image is CLIP (512) when a photo was
+    -- supplied. The legacy combined vector stays for older clients.
+    text_embedding vector(384),
+    image_embedding vector(512),
     status text not null default 'open' check (
         status in ('open', 'resolved', 'closed_by_user', 'closed')
     ),
@@ -854,10 +859,10 @@ begin
         raise exception 'A zero-length embedding cannot be stored on %.', tg_table_name
             using errcode = '22023';
     end if;
-    if tg_table_name = 'items' then
+    if tg_table_name in ('items', 'lost_reports') then
         if (new.text_embedding is not null and vector_norm(new.text_embedding) = 0)
            or (new.image_embedding is not null and vector_norm(new.image_embedding) = 0) then
-            raise exception 'A zero-length embedding cannot be stored on items.'
+            raise exception 'A zero-length embedding cannot be stored on %.', tg_table_name
                 using errcode = '22023';
         end if;
     end if;
@@ -875,7 +880,7 @@ create trigger items_reject_zero_norm_embeddings
 
 drop trigger if exists lost_reports_reject_zero_norm_embeddings on public.lost_reports;
 create trigger lost_reports_reject_zero_norm_embeddings
-    before insert or update of embedding
+    before insert or update of embedding, text_embedding, image_embedding
     on public.lost_reports
     for each row execute function public.reject_zero_norm_embeddings();
 
@@ -1483,7 +1488,7 @@ drop function if exists public.match_lost_reports(
 
 create or replace function public.match_lost_reports (
     item_id         uuid,
-    match_threshold float default 0.68,
+    match_threshold float default null,
     match_count     int   default 5
 )
 returns table (
@@ -1500,43 +1505,58 @@ language sql stable
 security definer
 set search_path = public, pg_temp
 as $$
+    with candidates as (
+        select
+            lr.id as lost_report_id,
+            lr.ref_code,
+            lr.description,
+            lr.image_url,
+            lr.area_route,
+            lr.date_lost,
+            lr.contact_info,
+            public.cosine_similarity_or_null(
+                items.text_embedding, lr.text_embedding
+            ) as text_similarity,
+            public.cosine_similarity_or_null(
+                items.image_embedding, lr.image_embedding
+            ) as image_similarity
+        from public.items
+        cross join public.lost_reports lr
+        where items.id = item_id
+          -- An item that has left custody is no longer a match target. Empty
+          -- result, never an error. A paid-out cash reward is as terminal as a
+          -- release (US-34).
+          and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+          and lr.status = 'open'
+          and lr.closed_at is null
+          and not exists (
+              select 1 from public.dismissed_matches dm
+              where dm.item_id = items.id and dm.lost_report_id = lr.id
+          )
+    ),
+    scored as (
+        select
+            candidates.*,
+            greatest(text_similarity, image_similarity) as similarity
+        from candidates
+    )
     select
-        lr.id as lost_report_id,
-        lr.ref_code,
-        lr.description,
-        lr.image_url,
-        lr.area_route,
-        lr.date_lost,
-        lr.contact_info,
-        1 - (lr.embedding <=> items.embedding) as similarity
-    from public.items
-    cross join public.lost_reports lr
-    where items.id = item_id
-      -- An item outside this list has left custody (or never had a vector) and
-      -- is no longer a match target. Empty result, never an error. A paid-out
-      -- cash reward is as terminal as a release (US-34).
-      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
-      and items.embedding is not null
-      -- A zero-norm embedding makes every cosine NaN, and NaN compares above
-      -- any floor and sorts first, so a row written by direct RPC probing that
-      -- never went through the AI service would flag on every intake. The 0.5
-      -- bound is not a semantic threshold: a healthy vector's self-distance is
-      -- exactly 0, a zero vector's is NaN, and NaN fails the `<` comparison, so
-      -- any small bound rejects only NaN on both sides.
-      and (items.embedding <=> items.embedding) < 0.5
-      and lr.status = 'open'
-      and lr.closed_at is null
-      and (lr.embedding <=> lr.embedding) < 0.5
-      and not exists (
-          select 1 from public.dismissed_matches dm
-          where dm.item_id = items.id and dm.lost_report_id = lr.id
-      )
-      -- Hard floor: callers may raise the bar but never drop below 0.68. A null
-      -- threshold falls back to the floor instead of bypassing it. The same
-      -- `>=` comparison as the search RPCs, so a row exactly at the floor is
-      -- treated the same way everywhere.
-      and (1 - (lr.embedding <=> items.embedding))
-          >= greatest(coalesce(match_threshold, 0.68), 0.68)
+        lost_report_id,
+        ref_code,
+        description,
+        image_url,
+        area_route,
+        date_lost,
+        contact_info,
+        similarity
+    from scored
+    -- The search side's calibrated floors. Text and image towers are not on the
+    -- same scale, so each modality clears its own floor; a row qualifies on
+    -- either signal. Both null (no comparable vector) fails the comparison.
+    where (text_similarity >= 0.75 or image_similarity >= 0.82)
+      -- A caller may raise the bar on the winning score; null leaves the
+      -- calibrated per-modality floors in charge.
+      and similarity >= coalesce(match_threshold, 0)
     order by similarity desc
     -- Clamp server-side: a null or oversized match_count cannot widen the
     -- result past the intended 1..25 contact rows.
@@ -2586,15 +2606,15 @@ on public.dismissed_matches for all to authenticated using (true);
 -- ref_code and the private close_key. That is the only time close_key leaves
 -- the database (US-33).
 -- ============================================================================
-drop function if exists public.submit_lost_report(text, text, date, text, text, vector);
-
 create or replace function public.submit_lost_report(
-    p_description  text,
-    p_area_route   text,
-    p_date_lost    date,
-    p_contact_info text default null,
-    p_image_url    text default null,
-    p_embedding    vector(512) default null
+    p_description     text,
+    p_area_route      text,
+    p_date_lost       date,
+    p_contact_info    text default null,
+    p_image_url       text default null,
+    p_embedding       vector(512) default null,
+    p_text_embedding  vector(384) default null,
+    p_image_embedding vector(512) default null
 )
 returns table (ref_code text, close_key text)
 language plpgsql
@@ -2622,14 +2642,17 @@ begin
     end if;
 
     insert into public.lost_reports
-        (description, area_route, date_lost, contact_info, image_url, embedding)
+        (description, area_route, date_lost, contact_info, image_url,
+         embedding, text_embedding, image_embedding)
     values
         (btrim(p_description),
          btrim(p_area_route),
          p_date_lost,
          nullif(btrim(coalesce(p_contact_info, '')), ''),
          nullif(btrim(coalesce(p_image_url, '')), ''),
-         p_embedding)
+         p_embedding,
+         p_text_embedding,
+         p_image_embedding)
     returning lost_reports.ref_code, lost_reports.close_key
       into v_ref_code, v_close_key;
 
@@ -2637,8 +2660,12 @@ begin
 end;
 $$;
 
-revoke all on function public.submit_lost_report(text, text, date, text, text, vector) from public;
-grant execute on function public.submit_lost_report(text, text, date, text, text, vector) to anon, authenticated;
+revoke all on function public.submit_lost_report(
+    text, text, date, text, text, vector, vector, vector
+) from public;
+grant execute on function public.submit_lost_report(
+    text, text, date, text, text, vector, vector, vector
+) to anon, authenticated;
 
 
 -- ============================================================================

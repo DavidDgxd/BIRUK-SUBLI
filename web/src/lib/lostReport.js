@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js';
 import {
   embedImageOrNull,
+  embedItemText,
   embedText,
   MAX_EMBED_TEXT_LENGTH,
   SearchError,
@@ -10,12 +11,14 @@ import { combineEmbeddings } from './searchItems.js';
 /*
  * Public lost-item reporting (no account required).
  *
- * A report is stored with a 512-dim embedding so staff intake can match it
- * against items as they are logged. The description is required; a photo is
- * optional and only contributes to the embedding. Photos are NOT uploaded or
- * stored — there is no Storage bucket yet — so image_url is always inserted as
- * null. If the photo cannot be embedded, the report still goes through on text
- * alone (see embedImageOrNull in aiService).
+ * A report is stored with a 512-dim legacy embedding so staff intake can match
+ * it against items as they are logged, plus the per-modality vectors that
+ * reverse matching now scores (issue #151): a 384-dim BGE text embedding and a
+ * 512-dim CLIP image embedding when a photo is supplied. The description is
+ * required; a photo is optional. Photos are NOT uploaded or stored — there is
+ * no Storage bucket yet — so image_url is always inserted as null. If the photo
+ * cannot be embedded, the report still goes through on text alone (see
+ * embedImageOrNull in aiService).
  *
  * The row is written through the submit_lost_report RPC rather than a table
  * insert. lost_reports has an INSERT policy for anon but no SELECT policy
@@ -80,8 +83,24 @@ export function buildCloseLink({
 }
 
 /**
+ * Best-effort BGE text embedding: resolves to the item-text result, or null
+ * when the text tower cannot help. A BGE outage must not block a public
+ * submission whose legacy embedding already succeeded; a genuine cancel — the
+ * caller's own signal — still propagates.
+ */
+async function embedItemTextOrNull(text, signal) {
+  try {
+    return await embedItemText(text, signal);
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
+    return null;
+  }
+}
+
+/**
  * Embeds the description and the optional photo concurrently, averages the
- * vectors, and stores the report.
+ * vectors for the legacy combined column, and stores the report with the
+ * per-modality vectors reverse matching scores (issue #151).
  *
  * Resolves to { refCode, closeKey, usedPhoto }. Throws SearchError with code
  * 'ai-unreachable' | 'ai-failed' | 'ai-bad-response' | 'db'.
@@ -98,8 +117,9 @@ export async function submitLostReport({
   // but only what /embed/text accepts is sent for matching.
   const matchingText = description.trim().slice(0, MAX_EMBED_TEXT_LENGTH);
 
-  const [textResult, photoEmbedding] = await Promise.all([
+  const [textResult, itemTextResult, photoEmbedding] = await Promise.all([
     embedText(matchingText, signal),
+    embedItemTextOrNull(matchingText, signal),
     photo ? embedImageOrNull(photo, signal, { label: 'lostReport' }) : null,
   ]);
 
@@ -114,6 +134,8 @@ export async function submitLostReport({
     p_contact_info: contactInfo?.trim() || null,
     p_image_url: null,
     p_embedding: embedding,
+    p_text_embedding: itemTextResult?.embedding ?? null,
+    p_image_embedding: photoEmbedding,
   });
   if (signal) query = query.abortSignal(signal);
 

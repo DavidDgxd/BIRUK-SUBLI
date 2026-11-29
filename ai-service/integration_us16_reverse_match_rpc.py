@@ -22,20 +22,22 @@ then apply the migration; a plain `supabase db reset` applies only
     psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \\
         -f ai-service/supabase/schema.sql \\
         -f supabase/migrations/20261119120000_us16_reverse_match_intake.sql \\
-        -f supabase/migrations/20261127051448_reverse_match_floor_closed_guard.sql
+        -f supabase/migrations/20261127051448_reverse_match_floor_closed_guard.sql \\
+        -f supabase/migrations/20261130040000_issue151_reverse_match_two_tower.sql
 
 The suite skips cleanly when the stack is not reachable, and the parity test's
 database half additionally skips when no `psql` client can read `pg_proc`
 (set `PSQL_BIN` to point at one).
 
 Requirement coverage (traceable to docs/requirements and the spec):
-  [REQ-001 -> FR-003]  match returns only open reports at or above the 0.68
-                       floor with ordering, limit, and the eight-column
-                       projection; missing, embedding-less, and
-                       terminal-status items match empty without an error
-  [REQ-001 -> FR-003]  a degenerate (zero-norm) embedding on either the item
-                       or the report is excluded, because its cosine is NaN
-                       and NaN would pass every floor
+  [REQ-001 -> FR-003]  match returns only open reports whose text or photo
+                       modality clears its calibrated floor, with ordering,
+                       limit, and the eight-column projection; missing,
+                       embedding-less, and terminal-status items match empty
+                       without an error (#151)
+  [REQ-001 -> FR-003]  a report or item with no comparable vector on either
+                       modality is excluded, because a null cosine cannot
+                       clear a floor
   [REQ-002 -> FR-001]  submit_staff_custody returns ref_code and item_id
   [REQ-003 -> FR-006]  dismissals persist idempotently; unknown ids fail on
                        the foreign key and write nothing
@@ -50,9 +52,9 @@ Requirement coverage (traceable to docs/requirements and the spec):
                        grants match the canonical schema.sql
   [FR-007]             a dismissed pair is absent on re-match but stays
                        eligible for another item
-  clamp bounds (supabase/migrations/20261119120000_us16_reverse_match_intake.sql:68-75)
+  clamp bounds (supabase/migrations/20261130040000_issue151_reverse_match_two_tower.sql)
                        default count 5, explicit counts clamped to 1..25,
-                       a null threshold falling back to the 0.68 floor
+                       a null threshold leaving the per-modality floors in charge
 
 Standard library only: no dependency outside Python itself is required.
 """
@@ -77,11 +79,11 @@ SCHEMA_SQL = os.path.join(REPO_ROOT, "ai-service", "supabase", "schema.sql")
 MIGRATION_SQL = os.path.join(
     REPO_ROOT, "supabase", "migrations", "20261119120000_us16_reverse_match_intake.sql"
 )
-FLOOR_MIGRATION_SQL = os.path.join(
+TWO_TOWER_MIGRATION_SQL = os.path.join(
     REPO_ROOT,
     "supabase",
     "migrations",
-    "20261127051448_reverse_match_floor_closed_guard.sql",
+    "20261130040000_issue151_reverse_match_two_tower.sql",
 )
 FUNCTIONS = (
     "match_lost_reports",
@@ -103,7 +105,14 @@ ROW_COLUMNS = {
     "similarity",
 }
 
-_HALF = math.sqrt(0.5)
+
+def _vec(dim, components):
+    """A `dim`-dimension vector with the given (index, value) pairs set."""
+    vector = [0.0] * dim
+    for index, value in components:
+        vector[index] = value
+    return vector
+
 
 # Every fixture row carries one of these markers so each test starts from the
 # same tables: a failed run cannot leave a lost report behind for the next
@@ -113,22 +122,19 @@ FIXTURE_OFFICE_PREFIX = "US16T-"
 FIXTURE_REPORT_PREFIX = "US16-FIXTURE-"
 
 
-def _vec512(components):
-    """A 512-dimension vector with the given (index, value) pairs set."""
-    vector = [0.0] * 512
-    for index, value in components:
-        vector[index] = value
-    return vector
+# Legacy 512-dim fixture. `lost_reports.embedding` is NOT NULL, so seeded rows
+# still need one even though reverse matching no longer scores it.
+SAME = _vec(512, ((0, 1.0),))
 
+# Issue #151 per-modality fixtures. TEXT_STRONG scores 0.8 against TEXT_SAME
+# (clears the 0.75 text floor); TEXT_ORTHOGONAL does not.
+TEXT_SAME = _vec(384, ((0, 1.0),))
+TEXT_STRONG = _vec(384, ((0, 0.8), (1, 0.6)))
+TEXT_ORTHOGONAL = _vec(384, ((1, 1.0),))
 
-# Cosine similarity against SAME: 1.0, against HALF: ~0.707, against
-# ORTHOGONAL: 0.0. All but ORTHOGONAL clear the 0.68 floor.
-SAME = _vec512(((0, 1.0),))
-HALF = _vec512(((0, _HALF), (1, _HALF)))
-ORTHOGONAL = _vec512(((1, 1.0),))
-# All-zero vector: cosine against it is NaN, so it must be excluded on either
-# side instead of passing the floor.
-ZERO = _vec512(())
+# IMAGE_STRONG scores 0.9 against IMAGE_SAME (clears the 0.82 image floor).
+IMAGE_SAME = _vec(512, ((0, 1.0),))
+IMAGE_STRONG = _vec(512, ((0, 0.9), (1, math.sqrt(0.19))))
 
 
 def _normalize(text):
@@ -238,9 +244,10 @@ def setUpModule():
         raise unittest.SkipTest(
             "local Supabase stack not reachable: run `supabase start`, load "
             "ai-service/supabase/schema.sql, then apply "
-            "supabase/migrations/20261119120000_us16_reverse_match_intake.sql "
+            "supabase/migrations/20261119120000_us16_reverse_match_intake.sql, "
+            "supabase/migrations/20261127051448_reverse_match_floor_closed_guard.sql "
             "and "
-            "supabase/migrations/20261127051448_reverse_match_floor_closed_guard.sql; "
+            "supabase/migrations/20261130040000_issue151_reverse_match_two_tower.sql; "
             "or export SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, and "
             "SUPABASE_JWT_SECRET"
         )
@@ -363,7 +370,12 @@ def _seed_office():
     )["id"]
 
 
-def _seed_item(office_id, embedding, status="held"):
+def _seed_item(
+    office_id,
+    text_embedding=TEXT_SAME,
+    image_embedding=None,
+    status="held",
+):
     return _insert(
         "items",
         {
@@ -374,12 +386,22 @@ def _seed_item(office_id, embedding, status="held"):
             "holding_office_id": office_id,
             "logging_office_id": office_id,
             "storage_location": "Locker 1, Bin A",
-            "embedding": json.dumps(embedding) if embedding is not None else None,
+            "text_embedding": (
+                json.dumps(text_embedding) if text_embedding is not None else None
+            ),
+            "image_embedding": (
+                json.dumps(image_embedding) if image_embedding is not None else None
+            ),
         },
     )
 
 
-def _seed_lost_report(embedding, status="open", contact="0917 000 0000"):
+def _seed_lost_report(
+    text_embedding=TEXT_SAME,
+    image_embedding=None,
+    status="open",
+    contact="0917 000 0000",
+):
     return _insert(
         "lost_reports",
         {
@@ -390,7 +412,14 @@ def _seed_lost_report(embedding, status="open", contact="0917 000 0000"):
             "area_route": "Session Road",
             "date_lost": "2026-09-28",
             "contact_info": contact,
-            "embedding": json.dumps(embedding),
+            # The legacy combined column remains NOT NULL for older clients.
+            "embedding": json.dumps(SAME),
+            "text_embedding": (
+                json.dumps(text_embedding) if text_embedding is not None else None
+            ),
+            "image_embedding": (
+                json.dumps(image_embedding) if image_embedding is not None else None
+            ),
             "status": status,
         },
     )
@@ -470,11 +499,11 @@ class ReverseMatchRpcTests(unittest.TestCase):
 
     # [REQ-001 -> FR-003, BR-001]
     def test_match_returns_open_reports_above_floor_ordered(self):
-        item = _seed_item(self.office_id, SAME)
-        top = _seed_lost_report(SAME, contact="0917 000 0001")
-        mid = _seed_lost_report(HALF, contact="0917 000 0002")
-        _seed_lost_report(ORTHOGONAL)
-        _seed_lost_report(SAME, status="resolved")
+        item = _seed_item(self.office_id, TEXT_SAME)
+        top = _seed_lost_report(TEXT_SAME, contact="0917 000 0001")
+        mid = _seed_lost_report(TEXT_STRONG, contact="0917 000 0002")
+        _seed_lost_report(TEXT_ORTHOGONAL)
+        _seed_lost_report(TEXT_SAME, status="resolved")
 
         status, rows = _rpc("match_lost_reports", {"item_id": item["id"]}, self.auth_key)
 
@@ -485,9 +514,26 @@ class ReverseMatchRpcTests(unittest.TestCase):
         self.assertEqual(rows[0]["contact_info"], "0917 000 0001")
         self.assertEqual(rows[1]["ref_code"], mid["ref_code"])
         self.assertGreater(float(rows[0]["similarity"]), float(rows[1]["similarity"]))
-        self.assertGreater(float(rows[1]["similarity"]), 0.68)
+        self.assertGreater(float(rows[1]["similarity"]), 0.75)
         self.assertEqual(rows[0]["area_route"], "Session Road")
         self.assertEqual(rows[0]["date_lost"], "2026-09-28")
+
+    # [REQ-001 -> FR-003] The image tower alone can flag a report.
+    def test_image_tower_matches_when_text_is_weak(self):
+        item = _seed_item(
+            self.office_id, TEXT_SAME, image_embedding=IMAGE_SAME
+        )
+        report = _seed_lost_report(
+            TEXT_ORTHOGONAL, image_embedding=IMAGE_STRONG
+        )
+
+        status, rows = _rpc(
+            "match_lost_reports", {"item_id": item["id"]}, self.auth_key
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual([row["ref_code"] for row in rows], [report["ref_code"]])
+        self.assertGreater(float(rows[0]["similarity"]), 0.82)
 
     # [REQ-001 -> FR-003]
     def test_ineligible_items_match_empty_without_error(self):
@@ -504,7 +550,7 @@ class ReverseMatchRpcTests(unittest.TestCase):
         self.assertEqual(null_vector[0], 200)
         self.assertEqual(null_vector[1], [])
 
-        released = _seed_item(self.office_id, SAME, status="released")
+        released = _seed_item(self.office_id, TEXT_SAME, status="released")
         terminal = _rpc(
             "match_lost_reports", {"item_id": released["id"]}, self.auth_key
         )
@@ -512,23 +558,23 @@ class ReverseMatchRpcTests(unittest.TestCase):
         self.assertEqual(terminal[1], [])
 
     # [REQ-001 -> FR-003]
-    def test_degenerate_report_embedding_never_matches(self):
-        item = _seed_item(self.office_id, SAME)
-        healthy = _seed_lost_report(SAME)
-        _seed_lost_report(ZERO)
+    def test_report_without_a_comparable_vector_never_matches(self):
+        item = _seed_item(self.office_id, TEXT_SAME)
+        healthy = _seed_lost_report(TEXT_SAME)
+        _seed_lost_report(None)
 
         status, rows = _rpc(
             "match_lost_reports", {"item_id": item["id"]}, self.auth_key
         )
 
-        # NaN would pass the floor and sort first; the guard drops the row.
+        # A null vector has no cosine, so it cannot clear either floor.
         self.assertEqual(status, 200)
         self.assertEqual([row["ref_code"] for row in rows], [healthy["ref_code"]])
 
     # [REQ-001 -> FR-003]
-    def test_degenerate_item_embedding_matches_empty(self):
-        item = _seed_item(self.office_id, ZERO)
-        _seed_lost_report(SAME)
+    def test_item_without_a_comparable_vector_matches_empty(self):
+        item = _seed_item(self.office_id, None)
+        _seed_lost_report(TEXT_SAME)
 
         status, rows = _rpc(
             "match_lost_reports", {"item_id": item["id"]}, self.auth_key
@@ -539,7 +585,7 @@ class ReverseMatchRpcTests(unittest.TestCase):
 
     # [REQ-002 -> FR-001]
     def test_custody_submit_returns_ref_code_and_item_id(self):
-        _seed_lost_report(SAME)
+        _seed_lost_report(TEXT_SAME)
         status, rows = _rpc(
             "submit_staff_custody",
             {
@@ -569,8 +615,8 @@ class ReverseMatchRpcTests(unittest.TestCase):
 
     # [REQ-003 -> FR-006, UR-002, NFR-005]
     def test_dismiss_is_idempotent_and_one_concurrent_duplicate_yields_one_row(self):
-        item = _seed_item(self.office_id, SAME)
-        report = _seed_lost_report(SAME)
+        item = _seed_item(self.office_id, TEXT_SAME)
+        report = _seed_lost_report(TEXT_SAME)
 
         first = _rpc(
             "dismiss_lost_report_match",
@@ -586,7 +632,7 @@ class ReverseMatchRpcTests(unittest.TestCase):
         self.assertEqual(second[0], 204)
         self.assertEqual(_dismissed_count(item["id"], report["id"]), 1)
 
-        concurrent_item = _seed_item(self.office_id, SAME)
+        concurrent_item = _seed_item(self.office_id, TEXT_SAME)
         barrier = threading.Barrier(2)
         results = []
 
@@ -633,9 +679,9 @@ class ReverseMatchRpcTests(unittest.TestCase):
 
     # [FR-007]
     def test_dismissed_pair_absent_on_rematch_but_eligible_for_another_item(self):
-        dismisser = _seed_item(self.office_id, SAME)
-        other = _seed_item(self.office_id, SAME)
-        report = _seed_lost_report(SAME)
+        dismisser = _seed_item(self.office_id, TEXT_SAME)
+        other = _seed_item(self.office_id, TEXT_SAME)
+        report = _seed_lost_report(TEXT_SAME)
 
         dismissed = _rpc(
             "dismiss_lost_report_match",
@@ -660,8 +706,8 @@ class ReverseMatchRpcTests(unittest.TestCase):
 
     # [REQ-004 -> FR-008, NFR-001, BR-002, UR-004]
     def test_anon_refused_for_match_and_dismiss_but_intake_still_executes(self):
-        item = _seed_item(self.office_id, SAME)
-        report = _seed_lost_report(SAME)
+        item = _seed_item(self.office_id, TEXT_SAME)
+        report = _seed_lost_report(TEXT_SAME)
 
         # PostgREST maps an anonymous permission-denied to 401; 403 is used
         # when an authenticated role lacks the privilege.
@@ -695,7 +741,7 @@ class ReverseMatchRpcTests(unittest.TestCase):
 
     # [REQ-004 -> FR-008, BR-002]
     def test_old_vector_signature_is_gone(self):
-        item = _seed_item(self.office_id, SAME)
+        item = _seed_item(self.office_id, TEXT_SAME)
 
         status, body = _rpc(
             "match_lost_reports",
@@ -716,12 +762,12 @@ class ReverseMatchRpcTests(unittest.TestCase):
         self.assertEqual(new_signature, 200)
         self.assertIsInstance(rows, list)
 
-    # Clamp bounds, supabase/migrations/20261119120000_us16_reverse_match_intake.sql:68-75
+    # Clamp bounds, supabase/migrations/20261130040000_issue151_reverse_match_two_tower.sql
     def test_match_count_and_threshold_clamps(self):
-        item = _seed_item(self.office_id, SAME)
-        _seed_lost_report(SAME)
+        item = _seed_item(self.office_id, TEXT_SAME)
+        _seed_lost_report(TEXT_SAME)
         for _ in range(30):
-            _seed_lost_report(HALF, contact=None)
+            _seed_lost_report(TEXT_STRONG, contact=None)
 
         default_count = _rpc(
             "match_lost_reports", {"item_id": item["id"]}, self.auth_key
@@ -766,8 +812,8 @@ class ReverseMatchRpcTests(unittest.TestCase):
 
     # [REQ-005 -> FR-010, BR-002]
     def test_match_leaves_item_status_unchanged_and_writes_nothing(self):
-        item = _seed_item(self.office_id, SAME)
-        _seed_lost_report(SAME)
+        item = _seed_item(self.office_id, TEXT_SAME)
+        _seed_lost_report(TEXT_SAME)
 
         before = _select("items", f"id=eq.{item['id']}&select=status")[0]["status"]
         status, rows = _rpc(
@@ -785,10 +831,10 @@ class ReverseMatchRpcTests(unittest.TestCase):
     def test_schema_parity_matches_canonical_sql(self):
         # File level: the migration that installed each function is identical
         # to the canonical schema's, so a reset database and schema.sql agree.
-        # US-16 owns dismiss and submit; the floor migration owns match.
+        # US-16 owns dismiss and submit; the #151 migration owns match.
         for name in FUNCTIONS:
             source = (
-                FLOOR_MIGRATION_SQL if name == "match_lost_reports" else MIGRATION_SQL
+                TWO_TOWER_MIGRATION_SQL if name == "match_lost_reports" else MIGRATION_SQL
             )
             migration = _normalize(_function_block(source, name))
             canonical = _normalize(_function_block(SCHEMA_SQL, name))
