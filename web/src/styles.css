@@ -3468,8 +3468,18 @@ textarea {
   border-block-start: var(--border);
 }
 
+/* Stacked on phones: the header row is hidden on screen, where each count
+   shows its own label, but stays in the accessibility tree so the cells keep
+   their column headers. Same technique as .visually-hidden. */
 .usage-report__head {
-  display: none;
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .usage-report__row {
@@ -3502,6 +3512,10 @@ textarea {
 
 .usage-report__count::before {
   content: attr(data-label);
+  /* The column header already names the cell for screen readers. Where the
+     alt-text syntax is supported, keep this label visual only so it isn't
+     read twice. */
+  content: attr(data-label) / '';
   color: var(--ink-muted);
   font-weight: normal;
 }
@@ -3515,7 +3529,14 @@ textarea {
 
 @media (min-width: 48rem) {
   .usage-report__head {
-    display: block;
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    white-space: normal;
   }
 
   .usage-report__row {
