@@ -123,6 +123,7 @@ export default function FinderPayoutForm({
       onSubmit={handleSubmit}
       noValidate
     >
+      <p className="finder-payout__status">Reward date passed</p>
       <h3>Release Cash Reward to Finder (Art. 719)</h3>
       <p className="staff-tools__lead">
         Six months have passed since this cash was received. Hand the finder the

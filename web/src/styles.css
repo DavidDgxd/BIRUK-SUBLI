@@ -2597,17 +2597,16 @@ textarea {
   gap: var(--space-2);
   padding: var(--space-3);
   border: var(--border);
-  border-inline-start-width: 4px;
   border-radius: var(--radius-control);
   background: var(--surface-canvas);
 }
 
+/* Due cash is the one to act on, so its whole card is tinted; approaching
+   cash stays a plain card. The status pill and group heading say the same
+   thing in words. */
 .cash-reminder--due {
-  border-inline-start-color: var(--warning);
-}
-
-.cash-reminder--approaching {
-  border-inline-start-color: var(--rule-strong);
+  border-color: transparent;
+  background: var(--warning-wash);
 }
 
 .cash-reminder__head {
@@ -2639,8 +2638,9 @@ textarea {
   font-weight: var(--weight-strong);
 }
 
+/* On the tinted card the pill flips to the canvas so it stays visible. */
 .cash-reminder--due .cash-reminder__status {
-  background: var(--warning-wash);
+  background: var(--surface-canvas);
   color: var(--warning);
 }
 
@@ -2690,8 +2690,15 @@ textarea {
 
 /* Finder cash reward payout (US-34) -------------------------------------- */
 
-.finder-payout {
-  border-inline-start: 4px solid var(--primary);
+/* The payout form sits inside the inset .staff-tools panel, next to the
+   tinted Art. 720 notice, so it carries a status pill instead of a tint. */
+.finder-payout__status {
+  justify-self: start;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--warning-wash);
+  color: var(--warning);
+  font-weight: var(--weight-strong);
 }
 
 .finder-payout__amount {
@@ -2702,7 +2709,9 @@ textarea {
   gap: var(--space-2) var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-control);
-  background: var(--surface-subtle);
+  /* The canvas, not --surface-subtle: that matches the .staff-tools panel the
+     form sits in, which made the box invisible. */
+  background: var(--surface-canvas);
 }
 
 .finder-payout__amount span {
