@@ -159,6 +159,10 @@ export function manilaCalendarDay(value) {
   return Number.isNaN(parsed.getTime()) ? null : MANILA_DATE.format(parsed);
 }
 
+// The two locales differ on purpose. MANILA_DATE uses en-CA only because it
+// formats a day as YYYY-MM-DD, which the date filters compare as text. This
+// one is shown to people, so it uses the Philippine convention: en-PH gives
+// "Nov 29, 2026, 02:05 PM" where en-CA would give "02:05 p.m.".
 const MANILA_TIME = new Intl.DateTimeFormat('en-PH', {
   timeZone: 'Asia/Manila',
   year: 'numeric',
