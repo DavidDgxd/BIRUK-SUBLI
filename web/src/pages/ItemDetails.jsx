@@ -132,11 +132,6 @@ export default function ItemDetails() {
     return () => controller.abort();
   }, [id, key]);
 
-  // Move focus to the heading when the page opens so screen readers start here.
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
-
   // A photo that failed for one item must not leave the next one broken.
   useEffect(() => {
     setImageFailed(false);
@@ -204,6 +199,15 @@ export default function ItemDetails() {
     publicMissing && staffOfficeId && custodyLoaded ? custody.error : null;
   const showNotFound =
     publicMissing && !custodyPending && !custodyRecord && !custodyError;
+
+  // Move focus to the item heading once it replaces the loading state, so
+  // screen readers start there. The page always opens loading, so focusing on
+  // mount would find no heading. Keyed on the item shown, it runs once per
+  // item: the public view, or the custody record after a 404.
+  const headingItemId = item?.id ?? custodyRecord?.id ?? null;
+  useEffect(() => {
+    if (headingItemId) headingRef.current?.focus();
+  }, [headingItemId]);
 
   const canTransfer = Boolean(
     item &&
