@@ -11,6 +11,7 @@ import {
   fetchLoginHistory,
   LoginHistoryError,
   loginHistoryCsvFilename,
+  formatManilaTime,
   manilaCalendarDay,
   manilaDateBoundary,
   mapLoginHistoryRow,
@@ -115,6 +116,15 @@ describe('Asia/Manila date bounds', () => {
     expect(manilaCalendarDay('2026-11-20T16:30:00Z')).toBe('2026-11-21');
     expect(manilaCalendarDay('2026-11-21T15:30:00Z')).toBe('2026-11-21');
     expect(manilaDateBoundary('', false)).toBeNull();
+  });
+
+  it('shows times on the Manila clock, matching the day filters', () => {
+    // 16:30 UTC on Nov 20 is already 00:30 on Nov 21 in Manila, the same day
+    // manilaCalendarDay and the To/From filters put it on.
+    const shown = formatManilaTime('2026-11-20T16:30:00Z');
+    expect(shown).toContain('Nov 21, 2026');
+    expect(shown).toMatch(/12:30\sAM/);
+    expect(formatManilaTime('not a date')).toBe('—');
   });
 });
 

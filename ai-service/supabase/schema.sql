@@ -1972,6 +1972,22 @@ alter table public.login_history enable row level security;
 
 revoke all on table public.login_history from public, anon, authenticated;
 
+-- #154: private per-source rate-limit buckets for anonymous failed sign-ins.
+-- The migration is supabase/migrations/20261129170000_login_history_bucketed_rate_limit.sql.
+create table if not exists public.login_attempt_buckets (
+    bucket text not null,
+    window_start timestamptz not null,
+    hits integer not null default 0,
+    primary key (bucket, window_start)
+);
+
+create index if not exists login_attempt_buckets_window_idx
+    on public.login_attempt_buckets (window_start);
+
+alter table public.login_attempt_buckets enable row level security;
+
+revoke all on table public.login_attempt_buckets from public, anon, authenticated;
+
 create or replace function public.record_login_attempt(
     p_account        text,
     p_status         text,
@@ -1992,6 +2008,9 @@ declare
     v_device    text;
     v_reason    text;
     v_recent    bigint;
+    v_window    timestamptz;
+    v_ip        text;
+    v_hits      integer;
 begin
     -- Both free-text fields are bounded so a scripted caller cannot bloat the
     -- table or smuggle a long payload into the admin view.
@@ -1999,17 +2018,52 @@ begin
     v_device  := left(btrim(coalesce(p_device_info, '')), 200);
 
     if p_status is distinct from 'success' then
-        -- A signed-out caller has no session to attribute the row to. Cap the
-        -- anonymous rows in a short sliding window so a scripted caller cannot
-        -- bloat the audit table; when the cap trips the RPC still returns void.
+        -- A signed-out caller has no session to attribute the row to. Each
+        -- account label and client IP gets its own one-minute bucket (#154), so
+        -- one scripted source cannot crowd out everyone else; when a cap trips
+        -- the RPC still returns void.
         if v_user_id is null then
+            -- Shared ceiling: a backstop against a flood that rotates every
+            -- bucket key, not the everyday limit.
             select count(*)
               into v_recent
               from public.login_history lh
              where lh.user_id is null
                and lh.occurred_at > now() - interval '1 minute';
-            if v_recent >= 120 then
+            if v_recent >= 1000 then
                 return;
+            end if;
+
+            v_window := date_trunc('minute', now());
+            delete from public.login_attempt_buckets b
+             where b.window_start < v_window - interval '5 minutes';
+
+            insert into public.login_attempt_buckets as b (bucket, window_start, hits)
+            values ('account:' || md5(lower(v_account)), v_window, 1)
+            on conflict (bucket, window_start) do update set hits = b.hits + 1
+            returning b.hits into v_hits;
+            if v_hits > 10 then
+                return;
+            end if;
+
+            -- PostgREST exposes the request headers as JSON. A missing or
+            -- unreadable header just skips the IP bucket.
+            begin
+                v_ip := left(btrim(split_part(
+                    nullif(current_setting('request.headers', true), '')::json
+                        ->> 'x-forwarded-for',
+                    ',', 1)), 64);
+            exception when others then
+                v_ip := null;
+            end;
+            if coalesce(v_ip, '') <> '' then
+                insert into public.login_attempt_buckets as b (bucket, window_start, hits)
+                values ('ip:' || md5(v_ip), v_window, 1)
+                on conflict (bucket, window_start) do update set hits = b.hits + 1
+                returning b.hits into v_hits;
+                if v_hits > 30 then
+                    return;
+                end if;
             end if;
         end if;
 

@@ -42,10 +42,13 @@ def body(sql, name):
 BASE = read(MIGRATIONS / "20261126120000_us37_login_history.sql")
 MIGRATION = read(MIGRATIONS / "20261127150000_us37_login_history_hardening.sql")
 RETENTION = read(MIGRATIONS / "20261127170000_login_history_retention.sql")
+BUCKETED = read(MIGRATIONS / "20261129170000_login_history_bucketed_rate_limit.sql")
 SCHEMA = read(SCHEMA_SQL)
 TABLE_SHIPPED = (BASE, SCHEMA)
 SHIPPED = (MIGRATION, SCHEMA)
 PRUNE_SHIPPED = (RETENTION, SCHEMA)
+# #154 replaced record_login_attempt; the read RPC is still the hardening one.
+WRITE_SHIPPED = (BUCKETED, SCHEMA)
 FUNCTIONS = ("record_login_attempt", "admin_list_login_history")
 
 
@@ -144,9 +147,32 @@ class TablePrivileges(unittest.TestCase):
                     )
 
 
+class BucketTable(unittest.TestCase):
+    """The rate-limit buckets are private: no client role can read or write them."""
+
+    def test_bucket_table_shape_and_privileges(self):
+        for sql in WRITE_SHIPPED:
+            self.assertIn(
+                "create table if not exists public.login_attempt_buckets ( "
+                "bucket text not null, window_start timestamptz not null, "
+                "hits integer not null default 0, primary key (bucket, window_start) )",
+                sql,
+            )
+            self.assertIn(
+                "alter table public.login_attempt_buckets enable row level security",
+                sql,
+            )
+            self.assertIn(
+                "revoke all on table public.login_attempt_buckets from public, anon, "
+                "authenticated",
+                sql,
+            )
+            self.assertNotRegex(sql, r"grant [a-z, ]+ on (table )?public\.login_attempt_buckets")
+
+
 class WriteRpc(unittest.TestCase):
     def test_write_rpc_is_definer_with_a_fixed_search_path(self):
-        for sql in SHIPPED:
+        for sql in WRITE_SHIPPED:
             signature = header(sql, "record_login_attempt")
             self.assertIn("returns void", signature)
             self.assertIn("security definer", signature)
@@ -155,7 +181,7 @@ class WriteRpc(unittest.TestCase):
             self.assertNotIn(" stable", signature)
 
     def test_signed_out_callers_may_record_a_failed_attempt(self):
-        for sql in SHIPPED:
+        for sql in WRITE_SHIPPED:
             self.assertIn(
                 "grant execute on function public.record_login_attempt("
                 "text, text, text, text) to anon, authenticated",
@@ -163,7 +189,7 @@ class WriteRpc(unittest.TestCase):
             )
 
     def test_failed_attempts_leak_nothing_and_store_one_coarse_reason(self):
-        for sql in SHIPPED:
+        for sql in WRITE_SHIPPED:
             fn = body(sql, "record_login_attempt")
             failed = fn[
                 fn.index("if p_status is distinct from 'success' then") :
@@ -188,7 +214,7 @@ class WriteRpc(unittest.TestCase):
             )
 
     def test_inactive_office_and_anonymous_writes_are_hardened(self):
-        for sql in SHIPPED:
+        for sql in WRITE_SHIPPED:
             failed = body(sql, "record_login_attempt")
             self.assertIn(
                 "when p_failure_reason = 'inactive_office' and "
@@ -201,17 +227,57 @@ class WriteRpc(unittest.TestCase):
                 "interval '1 minute'",
                 failed,
             )
-            self.assertIn("if v_recent >= 120 then return; end if;", failed)
+            # #154: the shared cap is now a high backstop, not the limit.
+            self.assertIn("if v_recent >= 1000 then return; end if;", failed)
+            self.assertNotIn("v_recent >= 120", failed)
+
+    def test_anonymous_failures_are_bucketed_per_account_and_ip(self):
+        for sql in WRITE_SHIPPED:
+            fn = body(sql, "record_login_attempt")
+            self.assertIn("v_window := date_trunc('minute', now());", fn)
+            self.assertIn(
+                "values ('account:' || md5(lower(v_account)), v_window, 1) "
+                "on conflict (bucket, window_start) do update set hits = b.hits + 1 "
+                "returning b.hits into v_hits; if v_hits > 10 then return; end if;",
+                fn,
+            )
+            self.assertIn(
+                "nullif(current_setting('request.headers', true), '')::json "
+                "->> 'x-forwarded-for', ',', 1)), 64);",
+                fn,
+            )
+            self.assertIn(
+                "values ('ip:' || md5(v_ip), v_window, 1) "
+                "on conflict (bucket, window_start) do update set hits = b.hits + 1 "
+                "returning b.hits into v_hits; if v_hits > 30 then return; end if;",
+                fn,
+            )
+            # Old windows are pruned, and no raw IP reaches either table.
+            self.assertIn(
+                "delete from public.login_attempt_buckets b "
+                "where b.window_start < v_window - interval '5 minutes';",
+                fn,
+            )
+            self.assertNotIn("x-forwarded-for", fn.split("insert into public.login_history")[1])
+            self.assertNotIn("v_ip", fn.split("insert into public.login_history")[1])
+
+    def test_buckets_are_checked_before_the_failed_row_is_written(self):
+        for sql in WRITE_SHIPPED:
+            fn = body(sql, "record_login_attempt")
+            failed_insert = fn.index("insert into public.login_history")
+            self.assertLess(fn.index("if v_recent >= 1000"), failed_insert)
+            self.assertLess(fn.index("if v_hits > 10"), failed_insert)
+            self.assertLess(fn.index("if v_hits > 30"), failed_insert)
 
     def test_one_uniform_void_answer(self):
-        for sql in SHIPPED:
+        for sql in WRITE_SHIPPED:
             fn = body(sql, "record_login_attempt")
             self.assertNotIn("return query", fn)
             # Both branches are plain `return;` (an implicit end also counts).
             self.assertGreaterEqual(fn.count("return;"), 2)
 
     def test_free_text_is_truncated(self):
-        for sql in SHIPPED:
+        for sql in WRITE_SHIPPED:
             fn = body(sql, "record_login_attempt")
             self.assertIn(
                 "v_account := left(btrim(coalesce(p_account, '')), 200)", fn
@@ -221,7 +287,7 @@ class WriteRpc(unittest.TestCase):
             )
 
     def test_success_resolves_the_role_server_side(self):
-        for sql in SHIPPED:
+        for sql in WRITE_SHIPPED:
             fn = body(sql, "record_login_attempt")
             self.assertIn(
                 "coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') = "
@@ -234,7 +300,7 @@ class WriteRpc(unittest.TestCase):
             self.assertIn("v_role := 'office_staff'", fn)
 
     def test_a_success_without_a_session_is_not_recorded(self):
-        for sql in SHIPPED:
+        for sql in WRITE_SHIPPED:
             fn = body(sql, "record_login_attempt")
             self.assertIn(
                 "if v_user_id is null then return; end if;", fn
@@ -351,14 +417,16 @@ class RetentionRpc(unittest.TestCase):
 
 class SchemaMirror(unittest.TestCase):
     def test_ai_service_schema_matches_the_migration(self):
+        # Each function is compared with the migration that last replaced it.
+        latest = {"record_login_attempt": BUCKETED, "admin_list_login_history": MIGRATION}
         for name in FUNCTIONS:
             self.assertEqual(
-                header(MIGRATION, name),
+                header(latest[name], name),
                 header(SCHEMA, name),
                 f"{name} signature drifted between the migration and schema.sql",
             )
             self.assertEqual(
-                body(MIGRATION, name),
+                body(latest[name], name),
                 body(SCHEMA, name),
                 f"{name} body drifted between the migration and schema.sql",
             )
