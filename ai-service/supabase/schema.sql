@@ -809,6 +809,73 @@ create table if not exists public.dismissed_matches (
 
 
 -- ============================================================================
+-- 5b. ZERO-NORM EMBEDDING GUARDS (#152)
+-- A zero vector makes every cosine NaN, and NaN passes every floor. The
+-- migration is supabase/migrations/20261129160000_reject_zero_norm_embeddings.sql.
+-- ============================================================================
+-- Cosine similarity, or null when either side is missing or has zero length.
+-- pgvector already refuses NaN and infinite components, so zero length is the
+-- one degenerate case. Only the SECURITY DEFINER search RPCs call it, as their
+-- owner, so no client role needs EXECUTE.
+create or replace function public.cosine_similarity_or_null(p_left vector, p_right vector)
+returns float
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+    select case
+        when vector_norm(p_left) > 0 and vector_norm(p_right) > 0
+            then 1 - (p_left <=> p_right)
+    end
+$$;
+revoke all on function public.cosine_similarity_or_null(vector, vector) from public;
+
+-- 1. Write-time rejection. vector_norm is called inline because a trigger's
+-- function calls run as the writing role (anon, authenticated or service_role).
+-- The column checks are nested per table because a plpgsql expression that
+-- names new.text_embedding fails on a table without that column.
+create or replace function public.reject_zero_norm_embeddings()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+    if new.embedding is not null and vector_norm(new.embedding) = 0 then
+        raise exception 'A zero-length embedding cannot be stored on %.', tg_table_name
+            using errcode = '22023';
+    end if;
+    if tg_table_name = 'items' then
+        if (new.text_embedding is not null and vector_norm(new.text_embedding) = 0)
+           or (new.image_embedding is not null and vector_norm(new.image_embedding) = 0) then
+            raise exception 'A zero-length embedding cannot be stored on items.'
+                using errcode = '22023';
+        end if;
+    end if;
+    return new;
+end;
+$$;
+revoke all on function public.reject_zero_norm_embeddings() from public;
+
+drop trigger if exists items_reject_zero_norm_embeddings on public.items;
+create trigger items_reject_zero_norm_embeddings
+    before insert or update of embedding, text_embedding, image_embedding
+    on public.items
+    for each row execute function public.reject_zero_norm_embeddings();
+
+drop trigger if exists lost_reports_reject_zero_norm_embeddings on public.lost_reports;
+create trigger lost_reports_reject_zero_norm_embeddings
+    before insert or update of embedding
+    on public.lost_reports
+    for each row execute function public.reject_zero_norm_embeddings();
+
+drop trigger if exists found_reports_reject_zero_norm_embeddings on public.found_reports;
+create trigger found_reports_reject_zero_norm_embeddings
+    before insert or update of embedding
+    on public.found_reports
+    for each row execute function public.reject_zero_norm_embeddings();
+
+
+-- ============================================================================
 -- 6. RPC: CITIZEN VECTOR SEARCH
 -- Computes cosine similarity between a user query vector and live inventory.
 -- Joins with offices to provide physical counter details and supports metadata
@@ -957,7 +1024,7 @@ as $$
     join public.offices on items.holding_office_id = offices.id
     cross join input
     cross join lateral (
-        select public.mask_public_similarity(1 - (items.embedding <=> query_embedding),
+        select public.mask_public_similarity(public.cosine_similarity_or_null(items.embedding, query_embedding),
             items.category, items.is_cash) as similarity
     ) as sims
     cross join lateral (
@@ -1090,7 +1157,7 @@ as $$
     cross join input
     cross join lateral (
         select public.mask_public_similarity(
-            1 - (items.embedding <=> query_embedding),
+            public.cosine_similarity_or_null(items.embedding, query_embedding),
             items.category, items.is_cash
         ) as similarity
     ) as sims
@@ -1216,10 +1283,10 @@ as $$
     cross join lateral (
         select
             case when query_text_embedding is not null then public.mask_public_similarity(
-                case when items.text_embedding is not null then 1 - (items.text_embedding <=> query_text_embedding) end,
+                public.cosine_similarity_or_null(items.text_embedding, query_text_embedding),
                 items.category, items.is_cash) end as text_similarity,
             case when query_image_embedding is not null then public.mask_public_image_similarity(
-                case when items.image_embedding is not null then 1 - (items.image_embedding <=> query_image_embedding) end,
+                public.cosine_similarity_or_null(items.image_embedding, query_image_embedding),
                 items.category, items.is_cash) end as image_similarity
     ) as sims
     cross join lateral (

@@ -19,7 +19,10 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-ROOT = Path(__file__).resolve().parent.parent
+
+from vector_guard import require_usable_vector
+
+ROOT =Path(__file__).resolve().parent.parent
 ENV = ROOT / "ai-service" / ".env"
 FIELDS = "ref_code,title,status,category,ai_caption,image_url,embedding"
 DIM = 512
@@ -64,7 +67,8 @@ def norm(vector: list[float] | None) -> float | None:
     return math.sqrt(sum(item * item for item in vector)) if vector else None
 
 def unit(vector: list[float]) -> list[float]:
-    length = norm(vector) or 1.0
+    """Scales to length 1. A zero vector is refused, not written (#152)."""
+    length = norm(require_usable_vector(vector))
     return [item / length for item in vector]
 
 def combine(text_vector: list[float], image_vector: list[float] | None) -> list[float]:

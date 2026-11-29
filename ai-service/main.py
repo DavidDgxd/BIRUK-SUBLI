@@ -13,6 +13,7 @@ import torch
 from caption_cleanup import clean_caption
 from glossary import expand_query, warm_synonyms
 from translation import translate_to_filipino
+from vector_guard import require_usable_vector
 
 
 @asynccontextmanager
@@ -161,6 +162,14 @@ def generate_caption(image):
     return caption
 
 
+def _usable(vector, model_name):
+    """A zero-length vector would NaN-pass every search floor (#152)."""
+    try:
+        return require_usable_vector(vector, f"{model_name} output")
+    except ValueError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from error
+
+
 def encode_clip(payload):
     """Encodes a PIL image (or legacy CLIP text) as a 512-number list."""
     vector = model.encode(payload).tolist()
@@ -172,7 +181,7 @@ def encode_clip(payload):
                 f"expected {CLIP_EMBEDDING_DIM}."
             ),
         )
-    return vector
+    return _usable(vector, MODEL_NAME)
 
 
 def encode_text(payload):
@@ -186,7 +195,7 @@ def encode_text(payload):
                 f"expected {TEXT_EMBEDDING_DIM}."
             ),
         )
-    return vector
+    return _usable(vector, TEXT_MODEL_NAME)
 
 
 def clean_query_text(raw: str) -> str:

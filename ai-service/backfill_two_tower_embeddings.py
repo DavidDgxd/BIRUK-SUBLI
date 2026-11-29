@@ -28,6 +28,8 @@ import numpy as np
 from PIL import Image
 from sentence_transformers import SentenceTransformer
 
+from vector_guard import require_usable_vector
+
 ROOT = Path(__file__).resolve().parent.parent
 ENV = ROOT / "ai-service" / ".env"
 SELECT = (
@@ -91,8 +93,9 @@ def public_text(row: dict) -> str:
 
 
 def unit(vector) -> np.ndarray:
-    array = np.asarray(vector, dtype=np.float64)
-    return array / (np.linalg.norm(array) or 1.0)
+    """Scales to length 1. A zero vector is refused, not written (#152)."""
+    array = np.asarray(require_usable_vector(vector), dtype=np.float64)
+    return array / np.linalg.norm(array)
 
 
 def combine(text_vec, image_vec):
@@ -147,18 +150,29 @@ def main() -> None:
     print(f"Loading image model {IMAGE_MODEL}...")
     image_model = SentenceTransformer(IMAGE_MODEL, device="cpu")
 
+    skipped = 0
     for row in rows:
         text = public_text(row)
-        text_vec = text_model.encode(text, normalize_embeddings=True).tolist()
-
         image = fetch_image(row.get("image_url") or "")
-        image_vec = (
-            image_model.encode(image).tolist() if image is not None else None
-        )
-        # Keep the legacy combined vector in sync too, so old clients do not
-        # keep matching on a description that is no longer public-safe.
-        legacy_text_vec = image_model.encode(text).tolist()
-        legacy_vec = combine(legacy_text_vec, image_vec)
+        try:
+            text_vec = require_usable_vector(
+                text_model.encode(text, normalize_embeddings=True).tolist(),
+                "text embedding",
+            )
+            image_vec = (
+                require_usable_vector(image_model.encode(image).tolist(), "image embedding")
+                if image is not None
+                else None
+            )
+            # Keep the legacy combined vector in sync too, so old clients do not
+            # keep matching on a description that is no longer public-safe.
+            legacy_text_vec = image_model.encode(text).tolist()
+            legacy_vec = combine(legacy_text_vec, image_vec)
+        except ValueError as error:
+            # A zero vector would NaN-pass every search floor (#152).
+            skipped += 1
+            print(f"{row['ref_code']} skipped: {error}", file=sys.stderr)
+            continue
 
         print(f"{row['ref_code']} {row['title']!r}")
         print(f"  text: {text!r}")
@@ -177,6 +191,8 @@ def main() -> None:
 
     if not args.apply:
         print("\ndry run — pass --apply to write the vectors")
+    if skipped:
+        raise SystemExit(f"{skipped} item(s) skipped with unusable vectors")
 
 
 if __name__ == "__main__":
