@@ -97,5 +97,50 @@ class BackfillTests(unittest.TestCase):
         self.assertAlmostEqual(float(sum(two_tower.unit([3.0, 4.0]) ** 2)), 1.0)
 
 
+class LostReportBackfillTests(unittest.TestCase):
+    def test_lost_report_text_uses_only_the_trimmed_description(self):
+        row = {
+            "description": "  blue wallet  ",
+            "area_route": "main gate",
+            "contact_info": "0917 000 0000",
+        }
+        self.assertEqual(text_only.lost_report_text(row), "blue wallet")
+        self.assertEqual(text_only.lost_report_text({"description": None}), "")
+
+    def test_zero_norm_rows_selects_only_zero_vectors(self):
+        rows = [
+            {"ref_code": "LR-1", "embedding": [0.0, 0.0]},
+            {"ref_code": "LR-2", "embedding": [1.0, 0.0]},
+            {"ref_code": "LR-3", "embedding": None},
+        ]
+        self.assertEqual(
+            [row["ref_code"] for row in text_only.zero_norm_rows(rows)],
+            ["LR-1"],
+        )
+
+    def test_lost_report_vector_is_unit_and_refuses_zero(self):
+        raw = [3.0, 4.0] + [0.0] * (text_only.DIM - 2)
+        with mock.patch.object(
+            text_only, "post_form", return_value={"vector": raw}
+        ) as post:
+            vector = text_only.build_lost_report_vector(
+                "http://ai", {"description": "blue wallet"}
+            )
+        post.assert_called_once_with(
+            "http://ai/embed/text", {"text": "blue wallet", "expand": "true"}
+        )
+        self.assertAlmostEqual(vector[0], 0.6)
+        self.assertAlmostEqual(vector[1], 0.8)
+        self.assertAlmostEqual(sum(value * value for value in vector), 1.0)
+
+        with mock.patch.object(
+            text_only, "post_form", return_value={"vector": [0.0] * text_only.DIM}
+        ):
+            with self.assertRaises(ValueError):
+                text_only.build_lost_report_vector(
+                    "http://ai", {"description": "blue wallet"}
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
