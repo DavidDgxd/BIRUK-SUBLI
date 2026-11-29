@@ -2207,18 +2207,33 @@ on public.offices for select to public using (true);
 -- verification notes in `description` and the physical `storage_location`, so
 -- the public read policy is dropped and anon's SELECT privilege revoked. Public
 -- search goes exclusively through the SECURITY DEFINER match_items RPC, which
--- returns only the safe projection. Staff and the seeding script keep access.
+-- returns only the safe projection. Offices read their own held items
+-- (policy below); the seeding script uses the service role.
 revoke all on table public.items from anon;
 revoke select on public.items from public;
 -- US-34: keep the write privileges closed too. The payout record and finder ID
 -- suffix live on this table, so no anonymous client may write it either.
 revoke insert, update, delete on public.items from public;
 drop policy if exists "Public can view held items" on public.items;
-grant select on public.items to authenticated;
 grant select on public.items to service_role;
 
-create policy "Staff have full access to items"
-on public.items for all to authenticated using (true);
+-- #163: an office reads only the items it holds, and writes none directly.
+-- Every write goes through a SECURITY DEFINER RPC; the central admin reads
+-- through RPCs too. The migration is
+-- supabase/migrations/20261129190000_scope_items_rls_to_holding_office.sql.
+create policy "Offices read the items they hold"
+on public.items for select to authenticated
+using (
+    holding_office_id in (
+        select o.id
+          from public.offices o
+         where o.auth_user_id = (select auth.uid())
+           and o.status = 'active'
+    )
+);
+
+revoke all on table public.items from authenticated;
+grant select on table public.items to authenticated;
 
 -- Found Reports: Public can insert new self-reports; staff can review all
 create policy "Anyone can submit a found report" 
