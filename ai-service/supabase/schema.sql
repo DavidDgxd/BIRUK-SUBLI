@@ -87,6 +87,9 @@ begin
 end;
 $$;
 
+revoke all on function public.touch_search_synonyms()
+    from public, anon, authenticated, service_role;
+
 drop trigger if exists search_synonyms_touch on public.search_synonyms;
 create trigger search_synonyms_touch
 before update on public.search_synonyms
@@ -450,6 +453,9 @@ begin
 end;
 $$;
 
+revoke all on function public.normalize_search_synonyms()
+    from public, anon, authenticated, service_role;
+
 drop trigger if exists search_synonyms_normalize on public.search_synonyms;
 create trigger search_synonyms_normalize
 before insert or update of synonyms on public.search_synonyms
@@ -722,6 +728,9 @@ begin
 end;
 $$;
 
+revoke all on function public.calculate_cash_reward_date()
+    from public, anon, authenticated, service_role;
+
 drop trigger if exists trigger_cash_reward_date on public.items;
 create trigger trigger_cash_reward_date
 before insert or update on public.items
@@ -828,7 +837,8 @@ as $$
             then 1 - (p_left <=> p_right)
     end
 $$;
-revoke all on function public.cosine_similarity_or_null(vector, vector) from public;
+revoke all on function public.cosine_similarity_or_null(vector, vector)
+    from public, anon, authenticated, service_role;
 
 -- 1. Write-time rejection. vector_norm is called inline because a trigger's
 -- function calls run as the writing role (anon, authenticated or service_role).
@@ -854,7 +864,8 @@ begin
     return new;
 end;
 $$;
-revoke all on function public.reject_zero_norm_embeddings() from public;
+revoke all on function public.reject_zero_norm_embeddings()
+    from public, anon, authenticated, service_role;
 
 drop trigger if exists items_reject_zero_norm_embeddings on public.items;
 create trigger items_reject_zero_norm_embeddings
@@ -912,7 +923,8 @@ as $$
     end
 $$;
 
-revoke all on function public.mask_public_kind(text, boolean) from public;
+revoke all on function public.mask_public_kind(text, boolean)
+    from public, anon, authenticated, service_role;
 
 create or replace function public.mask_public_title (
     p_title text, p_category text, p_is_cash boolean
@@ -938,8 +950,10 @@ as $$
     end
 $$;
 
-revoke all on function public.mask_public_title(text, text, boolean) from public;
-revoke all on function public.mask_public_image_url(text, text, boolean) from public;
+revoke all on function public.mask_public_title(text, text, boolean)
+    from public, anon, authenticated, service_role;
+revoke all on function public.mask_public_image_url(text, text, boolean)
+    from public, anon, authenticated, service_role;
 
 -- Public-safe lexical text for the search RPCs (#128). Masked rows are scored
 -- against their masked title and public category only, so lexical_score and
@@ -959,7 +973,8 @@ as $$
     end
 $$;
 
-revoke all on function public.mask_public_search_text(text, text, boolean) from public;
+revoke all on function public.mask_public_search_text(text, text, boolean)
+    from public, anon, authenticated, service_role;
 
 -- Issue #130: masked rows report a fixed neutral vector score (the 0.55 public
 -- floor) and no image similarity, so returned scores cannot confirm hidden text.
@@ -969,7 +984,8 @@ create or replace function public.mask_public_similarity (
     select case when public.mask_public_kind(p_category, p_is_cash) is null then p_similarity else 0.55 end
 $$;
 
-revoke all on function public.mask_public_similarity(float, text, boolean) from public;
+revoke all on function public.mask_public_similarity(float, text, boolean)
+    from public, anon, authenticated, service_role;
 
 create or replace function public.mask_public_image_similarity (
     p_similarity float, p_category text, p_is_cash boolean
@@ -977,7 +993,8 @@ create or replace function public.mask_public_image_similarity (
     select case when public.mask_public_kind(p_category, p_is_cash) is null then p_similarity end
 $$;
 
-revoke all on function public.mask_public_image_similarity(float, text, boolean) from public;
+revoke all on function public.mask_public_image_similarity(float, text, boolean)
+    from public, anon, authenticated, service_role;
 
 create or replace function public.match_items (
     query_embedding vector(512),
@@ -1092,7 +1109,8 @@ as $$
         );
 $$;
 
-revoke all on function public.search_tokens(text) from public;
+revoke all on function public.search_tokens(text)
+    from public, anon, authenticated, service_role;
 
 drop function if exists public.match_items_hybrid(
     vector, double precision, integer, text, date, date, text
