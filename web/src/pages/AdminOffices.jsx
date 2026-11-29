@@ -204,6 +204,10 @@ export default function AdminOffices() {
                     <Icon name="search" />
                     Search synonyms
                   </Link>
+                  <Link className="btn" to="/admin/usage-report">
+                    <Icon name="dashboard" />
+                    Usage report
+                  </Link>
                 </div>
 
                 {loadError ? (

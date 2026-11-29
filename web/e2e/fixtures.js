@@ -129,6 +129,9 @@ async function mockBackends(page, role) {
         {
           office_id: OFFICE.id,
           office_name: OFFICE.name,
+          items_logged: 4,
+          items_released: 2,
+          items_paid_to_finder: 1,
           items_currently_held: 1,
         },
       ]);
@@ -201,6 +204,7 @@ export const ROUTES = [
   { path: '/admin/offices', role: 'admin' },
   { path: '/admin/synonyms', role: 'admin' },
   { path: '/admin/login-history', role: 'admin' },
+  { path: '/admin/usage-report', role: 'admin' },
 ];
 
 /** Opens a route and waits until the app has rendered and settled. */
