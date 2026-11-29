@@ -292,6 +292,33 @@ from `get_usage_report`, a `SECURITY DEFINER` RPC that checks the
 `authenticated` callers. It returns aggregate custody counts, never item rows or
 the staff verification notes.
 
+## Usage report (`/admin/usage-report`)
+
+US-30: the central admin's per-office report for a date range, linked from the
+office directory. It opens on the current campus month (Asia/Manila) and can be
+narrowed to one office. The same `get_usage_report` RPC returns four counts per
+office, each credited to the office that did the action, on the Manila day it
+happened:
+
+| Column | Counts | Credited to |
+|---|---|---|
+| Logged | items with `date_received` in the range | `logging_office_id` |
+| Released to owner | `released` items by `released_at` | `releasing_office_id` |
+| Paid to finder | `paid_to_finder` items by `finder_payout_at` (US-34) | `finder_payout_by` |
+| Held now | items currently `held`, ignoring the range | `holding_office_id` |
+
+A finder payout is never counted as a release, and an Art. 720 owner claim is a
+release. "Held now" is a live snapshot: transfers keep no history, so a past
+holding office can't be known.
+
+The screen, **Export CSV** and **Export PDF** all render one table from
+`usageReportTable()` in `src/lib/usageReport.js`, so they always agree. Exports
+contain the counts, the range and office filter, and when the report was made.
+They never include claimant, finder, ID or cash details. CSV cells go through
+the shared `csvCell` formula guard in `src/lib/csv.js`. jsPDF and
+`jspdf-autotable` load only when **Export PDF** is clicked, so they stay out of
+the main bundle.
+
 ## Credential reset (`/admin/offices`)
 
 US-03: when an office reports its shared login lost or compromised, the admin
