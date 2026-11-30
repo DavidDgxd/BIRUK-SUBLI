@@ -2183,7 +2183,8 @@ create index if not exists login_history_prune_audit_pruned_at_idx
 
 alter table public.login_history_prune_audit enable row level security;
 
-revoke all on table public.login_history_prune_audit from public, anon, authenticated;
+revoke all on table public.login_history_prune_audit
+    from public, anon, authenticated, service_role;
 
 -- #154: private per-source rate-limit buckets for anonymous failed sign-ins.
 -- The migration is supabase/migrations/20261129170000_login_history_bucketed_rate_limit.sql.

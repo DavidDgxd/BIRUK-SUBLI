@@ -41,7 +41,7 @@ def body(sql, name):
 
 BASE = read(MIGRATIONS / "20261126120000_us37_login_history.sql")
 MIGRATION = read(MIGRATIONS / "20261127150000_us37_login_history_hardening.sql")
-PRUNE_AUDIT = read(MIGRATIONS / "20261129190000_login_history_prune_audit.sql")
+PRUNE_AUDIT = read(MIGRATIONS / "20261130010000_login_history_prune_audit.sql")
 BUCKETED = read(MIGRATIONS / "20261129170000_login_history_bucketed_rate_limit.sql")
 SCHEMA = read(SCHEMA_SQL)
 TABLE_SHIPPED = (BASE, SCHEMA)
