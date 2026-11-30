@@ -1,8 +1,8 @@
 """Checks for the US-33 lost-report closure guarantees.
 
-The CI `schema` job has no Postgres, so these tests assert on the SQL that
-ships: the privilege model, the error parity, and the non-open preservation
-rules cannot be weakened without failing here. Run with:
+These tests assert on the SQL that ships: the privilege model, the error
+parity, and the non-open preservation rules cannot be weakened without failing
+here. They need no database, and the CI `schema` job runs them. Run with:
 
     python3 -m unittest discover -s supabase/tests -p 'test_*.py'
 """
