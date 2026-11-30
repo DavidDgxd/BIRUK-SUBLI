@@ -1,8 +1,8 @@
 """Checks for the US-30 usage report (get_usage_report).
 
-The CI `schema` job has no Postgres, so these tests assert on the SQL that
-ships: the admin-only guard, the office each count is credited to, the
-Asia/Manila day boundaries and the counts-only projection. Run with:
+These tests assert on the SQL that ships: the admin-only guard, the office
+each count is credited to, the Asia/Manila day boundaries and the counts-only
+projection. They need no database, and the CI `schema` job runs them. Run with:
 
     python3 -m unittest discover -s supabase/tests -p 'test_*.py'
 """

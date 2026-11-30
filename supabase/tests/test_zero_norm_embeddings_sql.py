@@ -1,8 +1,9 @@
 """Checks for the #152 zero-norm embedding guards.
 
-The CI `schema` job has no Postgres, so these tests assert on the SQL that
-ships. The behaviour itself is exercised on real Postgres by
-supabase/tests/zero_norm_embeddings.sql. Run with:
+These tests assert on the SQL that ships: the trigger, the null-safe cosine
+helper and the schema.sql mirror. The behaviour itself is exercised on real
+Postgres by supabase/tests/zero_norm_embeddings.sql, which the CI `schema` job
+runs in a fresh database. Run with:
 
     python3 -m unittest discover -s supabase/tests -p 'test_*.py'
 """

@@ -1,8 +1,10 @@
 """Checks for the US-37 login-history guarantees.
 
-The CI `schema` job has no Postgres, so these tests assert on the SQL that
-ships: the privilege model, the coarse failure bucket, and the admin-only read
-path cannot be weakened without failing here. Run with:
+These tests assert on the SQL that ships: the privilege model, the coarse
+failure bucket, and the admin-only read path cannot be weakened without
+failing here. The bucketed rate limit is also exercised on real Postgres by
+supabase/tests/login_history_rate_limit.sql, which the CI `schema` job runs in
+a fresh database. Run with:
 
     python3 -m unittest discover -s supabase/tests -p 'test_*.py'
 """
