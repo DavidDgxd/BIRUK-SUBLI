@@ -1,8 +1,9 @@
 """Checks for get_item_custody_record (#158, US-34).
 
-The CI `schema` job has no Postgres, so these tests assert on the SQL that
-ships. The behaviour is exercised on real Postgres by
-supabase/tests/item_custody_record.sql. Run with:
+These tests assert on the SQL that ships: the function body, grants and the
+schema.sql mirror. The behaviour itself is exercised on real Postgres by
+supabase/tests/item_custody_record.sql, which the CI `schema` job runs in a
+fresh database. Run with:
 
     python3 -m unittest discover -s supabase/tests -p 'test_*.py'
 """
