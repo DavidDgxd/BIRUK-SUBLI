@@ -262,9 +262,11 @@ jobs:
           done
           exit "$fail"
 
-      # Structural checks for the US-33 lost-report closure guarantees. The job
-      # has no Postgres, so the suite asserts on the privileges and predicates
-      # in the SQL that ships rather than executing it.
+      # Structural checks for the US-33 lost-report closure guarantees. These
+      # assert on the privileges and predicates in the SQL that ships; the
+      # pgvector/pgvector:pg16 service also runs the real-Postgres suites on
+      # port 5433: match_items_masking, items_rls_scope,
+      # login_history_rate_limit and zero_norm_embeddings.
       - name: Lost-report closure guarantees
         run: python3 -m unittest discover -s supabase/tests -p 'test_*.py' -v
 
@@ -297,3 +299,14 @@ jobs:
             -c 'create database login_history_test'
           psql -h localhost -p 5433 -U postgres -d login_history_test -v ON_ERROR_STOP=1 \
             -f supabase/tests/login_history_rate_limit.sql
+
+      # A fresh database: the masking test already creates public.offices and
+      # public.items, and the zero-norm suite builds its own copies.
+      - name: Zero-norm embedding tests
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5433 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c 'create database zero_norm_embeddings'
+          psql -h localhost -p 5433 -U postgres -d zero_norm_embeddings -v ON_ERROR_STOP=1 \
+            -f supabase/tests/zero_norm_embeddings.sql
