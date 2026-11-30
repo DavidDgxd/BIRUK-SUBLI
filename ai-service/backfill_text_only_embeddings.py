@@ -1,9 +1,24 @@
 #!/usr/bin/env python
-"""Rebuild the legacy combined CLIP vector for text-only hub items.
-Before PR #81, text-only found-report items had a norm near 9.2 and acted as a
-text-to-text hub under ``match_items``. This rebuilds them from public-safe text
-and photo, backing up old vectors outside the repo before writing. Default is a
-SELECT-only dry run; writing needs ``--apply``, ``--ref-code`` and ``--yes``.
+"""Rebuild legacy combined CLIP vectors for text-only data.
+
+Two modes:
+
+* Default (one or more ``--ref-code``): rebuild the legacy ``items.embedding``
+  for text-only hub items. Before PR #81 they had a norm near 9.2 and acted as
+  a text-to-text hub under ``match_items``; this rebuilds them from public-safe
+  text and photo.
+* ``--lost-reports-zero-norm``: repair ``lost_reports`` rows whose stored 512-d
+  ``embedding`` is all zeros (issue #167). It selects only zero rows, re-embeds
+  the trimmed ``description`` through ``/embed/text`` with ``expand=true``
+  (matching ``web/src/lib/lostReport.js``), and refuses a zero output through
+  ``vector_guard.require_usable_vector``. It logs only ``ref_code``, status and
+  vector norms -- never description, contact or area text.
+
+Both modes are SELECT-only dry runs by default. Writing requires ``--apply``,
+and ``--apply`` exits with status 2 unless ``--yes`` is also passed.
+``--lost-reports-zero-norm`` cannot be combined with ``--ref-code``. Old vectors
+are backed up outside the repository before any write.
+
 Run with the venv interpreter on any OS, e.g.
 ``ai-service/venv/Scripts/python.exe ai-service/backfill_text_only_embeddings.py``
 or, with the venv active: ``python ai-service/backfill_text_only_embeddings.py``.
@@ -25,6 +40,7 @@ from vector_guard import require_usable_vector
 ROOT =Path(__file__).resolve().parent.parent
 ENV = ROOT / "ai-service" / ".env"
 FIELDS = "ref_code,title,status,category,ai_caption,image_url,embedding"
+LOST_REPORT_FIELDS = "id,ref_code,status,description,embedding"
 DIM = 512
 TIMEOUT = 120
 HUB_NORM = 1.5
@@ -175,6 +191,126 @@ def patch_item(base: str, key: str, ref_code: str, vector: list[float]) -> int:
     updated = _json(url, json.dumps({"embedding": vector}).encode(), write_headers, "PATCH")
     return len(updated) if isinstance(updated, list) else int(bool(updated))
 
+def fetch_lost_reports(base: str, key: str) -> list[dict]:
+    """Page through PostgREST for lost reports that already have a vector."""
+    filters = f"lost_reports?select={LOST_REPORT_FIELDS}&embedding=not.is.null&order=ref_code"
+    rows: list[dict] = []
+    offset = 0
+    while True:
+        query = f"{filters}&limit={PAGE_SIZE}&offset={offset}"
+        page = _json(f"{base}/rest/v1/{query}", request_headers=headers(key))
+        rows.extend(page)
+        if len(page) < PAGE_SIZE:
+            return rows
+        offset += PAGE_SIZE
+
+def zero_norm_rows(rows: list[dict]) -> list[dict]:
+    """Only rows whose stored vector is all zeros; healthy vectors are left alone."""
+    selected = []
+    for row in rows:
+        vector = parse_vector(row.get("embedding"))
+        if vector is not None and not any(vector):
+            selected.append(row)
+    return selected
+
+def lost_report_text(row: dict) -> str:
+    """The report flow embeds only the trimmed description (web/src/lib/lostReport.js)."""
+    return (row.get("description") or "").strip()[:MAX_EMBED_TEXT_LENGTH]
+
+def build_lost_report_vector(ai_url: str, row: dict) -> list[float]:
+    text = lost_report_text(row)
+    text_vector = parse_vector(post_form(
+        f"{ai_url}/embed/text", {"text": text, "expand": "true"}
+    )["vector"]) or []
+    vector = combine(text_vector, None)
+    if len(vector) != DIM:
+        raise ValueError(f"expected a {DIM}-dim vector, got {len(vector)}")
+    return vector
+
+def default_lost_report_backup_path() -> Path:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return Path(tempfile.gettempdir()) / "biruk-embedding-backups" / f"lost-reports-{stamp}.json"
+
+def write_lost_report_backup(path: Path, rows: list[dict], vectors: dict[str, list[float]]) -> Path:
+    target = ensure_outside_repo(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    items = [
+        {"id": row["id"], "ref_code": row["ref_code"],
+         "old_embedding": parse_vector(row.get("embedding")),
+         "new_embedding": vectors[row["id"]]}
+        for row in rows if row["id"] in vectors
+    ]
+    payload = {"created_at": datetime.now(timezone.utc).isoformat(),
+               "source": "backfill_text_only_embeddings.py", "lost_reports": items}
+    target.write_text(json.dumps(payload), encoding="utf-8")
+    return target
+
+def _vector_literal(value) -> str:
+    """The row's current embedding as a pgvector literal, for a guarded PATCH."""
+    return value if isinstance(value, str) else json.dumps(value)
+
+def patch_lost_report(
+    base: str, key: str, report_id: str, vector: list[float], prior_embedding
+) -> int:
+    """PATCH only while the row still holds the zero vector we selected.
+
+    Filtering on the exact prior embedding keeps a concurrent repair from being
+    overwritten: if another run (or a person) already replaced it, no row
+    matches and this returns 0. ``return=representation`` counts what changed.
+    """
+    prior = urllib.parse.quote(_vector_literal(prior_embedding), safe="")
+    url = (
+        f"{base}/rest/v1/lost_reports?id=eq.{urllib.parse.quote(str(report_id))}"
+        f"&embedding=eq.{prior}"
+    )
+    write_headers = {**headers(key), "Content-Type": "application/json",
+                     "Prefer": "return=representation"}
+    updated = _json(url, json.dumps({"embedding": vector}).encode(), write_headers, "PATCH")
+    return len(updated) if isinstance(updated, list) else int(bool(updated))
+
+def run_lost_reports(base: str, key: str, ai_url: str, args: argparse.Namespace) -> int:
+    rows = zero_norm_rows(fetch_lost_reports(base, key))
+    if not rows:
+        print("no zero-norm lost reports found")
+        return 0
+    backup_path = ensure_outside_repo(args.backup or default_lost_report_backup_path())
+    rebuilt: dict[str, list[float]] = {}
+    failures = 0
+    print(f"{'ref_code':10} {'status':10} {'old_norm':>8} {'new_norm':>8}")
+    for row in rows:
+        old_vector = parse_vector(row.get("embedding"))
+        try:
+            new_vector = build_lost_report_vector(ai_url, row)
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError,
+                RuntimeError, ValueError, KeyError) as error:
+            failures += 1
+            print(f"{row['ref_code']:10} FAILED: {error}", file=sys.stderr)
+            continue
+        rebuilt[row["id"]] = new_vector
+        print(f"{row['ref_code']:10} {row.get('status', ''):10} "
+              f"{(norm(old_vector) or 0):8.4f} {norm(new_vector):8.4f}")
+    if not args.apply:
+        print("\ndry run - pass --apply and --yes to write")
+        return 1 if failures else 0
+    saved = write_lost_report_backup(backup_path, rows, rebuilt)
+    print(f"\nbackup written outside the repo: {saved}")
+    for row in rows:
+        if row["id"] not in rebuilt:
+            continue
+        try:
+            updated = patch_lost_report(
+                base, key, row["id"], rebuilt[row["id"]], row.get("embedding")
+            )
+            if updated == 0:
+                failures += 1
+                print(f"{row['ref_code']}: write affected 0 rows", file=sys.stderr)
+            else:
+                print(f"{row['ref_code']}: written")
+        except Exception as error:  # noqa: BLE001 - report and continue
+            failures += 1
+            print(f"{row['ref_code']}: write failed ({error})", file=sys.stderr)
+    return 1 if failures else 0
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Rebuild legacy combined embeddings.",
@@ -187,20 +323,27 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--backup", type=Path, help="backup path outside the repo")
     parser.add_argument("--allow-text-only", action="store_true",
                         help="fall back to text when an item photo cannot be embedded")
+    parser.add_argument("--lost-reports-zero-norm", action="store_true",
+                        help="re-embed lost_reports rows whose embedding is all zeros")
     return parser.parse_args(argv)
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    if args.apply and not args.ref_code:
-        print("error: --apply requires at least one --ref-code", file=sys.stderr)
+    if args.lost_reports_zero_norm and args.ref_code:
+        print("error: --lost-reports-zero-norm cannot be combined with --ref-code", file=sys.stderr)
+        return 2
+    if args.apply and not args.ref_code and not args.lost_reports_zero_norm:
+        print("error: --apply requires at least one --ref-code or --lost-reports-zero-norm", file=sys.stderr)
         return 2
     if args.apply and not args.yes:
         print("error: --apply requires --yes", file=sys.stderr)
         return 2
-    backup_path = ensure_outside_repo(args.backup or default_backup_path())
     load_env()
     base, key, ai_url = config()
     check_ai_service(ai_url)
+    if args.lost_reports_zero_norm:
+        return run_lost_reports(base, key, ai_url, args)
+    backup_path = ensure_outside_repo(args.backup or default_backup_path())
     rows = fetch_items(base, key, args.ref_code)
     failures = 0
     missing = sorted(set(args.ref_code) - {row["ref_code"] for row in rows})
