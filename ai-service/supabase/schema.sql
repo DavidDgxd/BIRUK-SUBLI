@@ -2187,6 +2187,23 @@ alter table public.login_history enable row level security;
 
 revoke all on table public.login_history from public, anon, authenticated;
 
+-- #155: private audit of retention prunes. No client role holds a privilege.
+create table if not exists public.login_history_prune_audit (
+    id uuid primary key default gen_random_uuid(),
+    pruned_at timestamptz not null default now(),
+    pruned_by uuid null references auth.users(id) on delete set null,
+    retain_days integer not null check (retain_days >= 30),
+    deleted_count bigint not null check (deleted_count >= 0)
+);
+
+create index if not exists login_history_prune_audit_pruned_at_idx
+    on public.login_history_prune_audit (pruned_at desc);
+
+alter table public.login_history_prune_audit enable row level security;
+
+revoke all on table public.login_history_prune_audit
+    from public, anon, authenticated, service_role;
+
 -- #154: private per-source rate-limit buckets for anonymous failed sign-ins.
 -- The migration is supabase/migrations/20261129170000_login_history_bucketed_rate_limit.sql.
 create table if not exists public.login_attempt_buckets (
@@ -2433,13 +2450,17 @@ as $$
 declare
     v_deleted bigint;
 begin
+    -- Same guard as admin_list_login_history: signed-out and non-admin callers
+    -- receive one identical 42501 before any retention validation runs.
     if coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') <> 'central_admin' then
         raise exception 'Only the central admin can prune login history.'
             using errcode = '42501';
     end if;
 
-    if p_retain_days is null or p_retain_days < 1 then
-        raise exception 'Retention days must be a positive integer.'
+    -- The UI's floor is 30 days; enforce the same floor server-side so a
+    -- crafted call cannot delete a shorter window.
+    if p_retain_days is null or p_retain_days < 30 then
+        raise exception 'Retention days must be at least 30.'
             using errcode = '22023';
     end if;
 
@@ -2447,6 +2468,12 @@ begin
      where lh.occurred_at < now() - make_interval(days => p_retain_days);
 
     get diagnostics v_deleted = row_count;
+
+    -- Written in the same transaction as the delete: if the audit insert
+    -- fails, the prune rolls back instead of deleting untraceable rows.
+    insert into public.login_history_prune_audit (pruned_by, retain_days, deleted_count)
+    values (auth.uid(), p_retain_days, v_deleted);
+
     return v_deleted;
 end;
 $$;

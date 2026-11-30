@@ -199,16 +199,19 @@ test.describe('admin login history', () => {
     await mockHistory(page, { rows });
     await openRoute(page, '/admin/login-history');
     await expect(accountColumn(page)).toHaveCount(1);
+    await expect(
+      page.getByText('Exports the rows currently shown, with times in UTC.'),
+    ).toBeVisible();
 
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export CSV' }).click();
+    await page.getByRole('button', { name: 'Export visible rows' }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/^login-history-.*\.csv$/);
 
     const path = await download.path();
     expect(path).toBeTruthy();
     const csv = await readFile(path, 'utf8');
-    expect(csv.split('\r\n')[0]).toBe('When,Office or account,Role,Status,Failure reason,Device');
+    expect(csv.split('\r\n')[0]).toBe('When (UTC),Office or account,Role,Status,Failure reason,Device');
     expect(csv).toContain(OFFICE.name);
     expect(csv).toContain('Office staff');
     expect(csv).not.toContain('secret-user-id');

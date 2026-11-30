@@ -48,6 +48,7 @@ export default function LoginHistoryPanel({ active = true }) {
   const fromId = useId();
   const toId = useId();
   const retentionId = useId();
+  const exportNoteId = useId();
 
   // The office picker is a convenience; a failure leaves the account search and
   // the "All offices" option usable.
@@ -143,8 +144,11 @@ export default function LoginHistoryPanel({ active = true }) {
       href: url,
       download: loginHistoryCsvFilename(),
     });
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    link.remove();
+    // Firefox needs the download to start before the blob URL is revoked.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function handlePrune() {
@@ -277,9 +281,20 @@ export default function LoginHistoryPanel({ active = true }) {
       </form>
 
       <div className="login-history__tools">
-        <button type="button" className="btn" onClick={handleExport} disabled={!rows?.length}>
-          <Icon name="download" /> Export CSV
-        </button>
+        <div className="login-history__export">
+          <button
+            type="button"
+            className="btn"
+            onClick={handleExport}
+            disabled={!rows?.length}
+            aria-describedby={exportNoteId}
+          >
+            <Icon name="download" /> Export visible rows
+          </button>
+          <p id={exportNoteId} className="login-history__note">
+            Exports the rows currently shown, with times in UTC.
+          </p>
+        </div>
 
         <div className="login-history__retention">
           <div className="field">

@@ -3270,6 +3270,15 @@ textarea {
   display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end;
 }
 
+.login-history__export {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  align-items: flex-start;
+}
+
+.login-history__note {
+  margin: 0; color: var(--ink-muted); font-size: 0.875rem;
+}
+
 .login-history__retention .field { flex: 1 1 12rem; }
 
 .login-history__confirm,

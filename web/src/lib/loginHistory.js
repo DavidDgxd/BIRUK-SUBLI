@@ -258,9 +258,12 @@ export async function fetchLoginHistory(
   return (data ?? []).map(mapLoginHistoryRow);
 }
 
+/** Matches the RPC's floor: the UI never offers a shorter window. */
+export const MIN_RETAIN_DAYS = 30;
+
 /** Columns the admin table already shows; never add user_id or hidden data. */
 const CSV_COLUMNS = [
-  ['When', (row) => row.occurredAt],
+  ['When (UTC)', (row) => row.occurredAt],
   ['Office or account', (row) => row.accountLabel],
   ['Role', (row) => row.roleLabel],
   ['Status', (row) => row.statusLabel],
@@ -287,7 +290,9 @@ export function loginHistoryCsvFilename(now = new Date()) {
 export async function pruneLoginHistory({ retainDays = 90 } = {}, { signal } = {}) {
   const days = Math.trunc(Number(retainDays));
   let query = supabase.rpc('admin_prune_login_history', {
-    p_retain_days: Number.isFinite(days) ? days : 90,
+    p_retain_days: Number.isFinite(days)
+      ? Math.max(days, MIN_RETAIN_DAYS)
+      : MIN_RETAIN_DAYS,
   });
   if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
