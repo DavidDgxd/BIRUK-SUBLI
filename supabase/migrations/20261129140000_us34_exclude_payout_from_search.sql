@@ -163,7 +163,7 @@ grant execute on function public.get_item_public(uuid) to anon, authenticated, s
 -- The staff reverse-match RPC reads the same custody statuses. A paid-out item
 -- has left custody, so it must not be flagged against open lost reports either.
 -- Signature, SECURITY DEFINER, the 0.68 floor and the closed-report guard are
--- unchanged from 20261127120000_reverse_match_floor_closed_guard.sql.
+-- unchanged from 20261127051448_reverse_match_floor_closed_guard.sql.
 create or replace function public.match_lost_reports (
     item_id         uuid,
     match_threshold float default 0.68,
