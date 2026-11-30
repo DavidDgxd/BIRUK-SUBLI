@@ -5,6 +5,7 @@ import os
 import sys
 import types
 import unittest
+import urllib.parse
 from unittest import mock
 
 os.environ.setdefault("SEARCH_SYNONYMS_DISABLED", "1")
@@ -140,6 +141,104 @@ class LostReportBackfillTests(unittest.TestCase):
                 text_only.build_lost_report_vector(
                     "http://ai", {"description": "blue wallet"}
                 )
+
+
+class LostReportPaginationTests(unittest.TestCase):
+    def test_fetch_pages_by_offset_and_selects_only_zero_norm_rows(self):
+        full_page = [
+            {"id": f"id-{index}", "ref_code": f"LR-{index}", "embedding": [1.0, 0.0]}
+            for index in range(text_only.PAGE_SIZE)
+        ]
+        last_page = [
+            {"id": "zero", "ref_code": "LR-ZERO", "embedding": [0.0, 0.0]},
+            {"id": "healthy", "ref_code": "LR-HEALTHY", "embedding": [0.0, 1.0]},
+        ]
+        with mock.patch.object(
+            text_only, "_json", side_effect=[full_page, last_page]
+        ) as fetch:
+            rows = text_only.fetch_lost_reports("http://db", "key")
+
+        self.assertEqual(len(rows), text_only.PAGE_SIZE + 2)
+        self.assertEqual(fetch.call_count, 2)
+        first_url, second_url = (call.args[0] for call in fetch.call_args_list)
+        self.assertIn("embedding=not.is.null", first_url)
+        self.assertIn("offset=0", first_url)
+        self.assertIn(f"offset={text_only.PAGE_SIZE}", second_url)
+        self.assertEqual(
+            [row["ref_code"] for row in text_only.zero_norm_rows(rows)],
+            ["LR-ZERO"],
+        )
+
+
+class LostReportGatingTests(unittest.TestCase):
+    def test_apply_requires_yes_before_any_network_work(self):
+        with mock.patch.object(text_only, "load_env") as load_env:
+            self.assertEqual(
+                text_only.main(["--lost-reports-zero-norm", "--apply"]), 2
+            )
+        load_env.assert_not_called()
+
+    def test_apply_requires_a_target(self):
+        with mock.patch.object(text_only, "load_env") as load_env:
+            self.assertEqual(text_only.main(["--apply"]), 2)
+        load_env.assert_not_called()
+
+    def test_dry_run_is_the_default(self):
+        args = text_only.parse_args(["--lost-reports-zero-norm"])
+        self.assertFalse(args.apply)
+        self.assertFalse(args.yes)
+
+    def test_apply_and_yes_dispatch_the_lost_report_mode(self):
+        with mock.patch.object(text_only, "load_env"), \
+                mock.patch.object(
+                    text_only, "config",
+                    return_value=("http://db", "key", "http://ai"),
+                ), \
+                mock.patch.object(text_only, "check_ai_service"), \
+                mock.patch.object(
+                    text_only, "run_lost_reports", return_value=0
+                ) as run:
+            code = text_only.main(
+                ["--lost-reports-zero-norm", "--apply", "--yes"]
+            )
+        self.assertEqual(code, 0)
+        run.assert_called_once()
+
+
+class PatchLostReportTests(unittest.TestCase):
+    def test_patch_filters_on_the_prior_zero_vector(self):
+        prior = [0.0] * text_only.DIM
+        with mock.patch.object(
+            text_only, "_json", return_value=[{"id": "id-1"}]
+        ) as patch:
+            updated = text_only.patch_lost_report(
+                "http://db", "key", "id-1", [1.0] + [0.0] * (text_only.DIM - 1), prior
+            )
+        self.assertEqual(updated, 1)
+        url = urllib.parse.unquote(patch.call_args.args[0])
+        self.assertIn("id=eq.id-1", url)
+        self.assertIn("embedding=eq.[0.0, 0.0", url)
+
+    def test_patch_accepts_a_prior_vector_string(self):
+        with mock.patch.object(
+            text_only, "_json", return_value=[{"id": "id-1"}]
+        ) as patch:
+            text_only.patch_lost_report(
+                "http://db", "key", "id-1", [1.0], "[0,0]"
+            )
+        self.assertIn(
+            f"embedding=eq.{urllib.parse.quote('[0,0]', safe='')}",
+            patch.call_args.args[0],
+        )
+
+    def test_patch_reports_zero_when_the_row_changed(self):
+        with mock.patch.object(text_only, "_json", return_value=[]):
+            self.assertEqual(
+                text_only.patch_lost_report(
+                    "http://db", "key", "id-1", [1.0], [0.0, 0.0]
+                ),
+                0,
+            )
 
 
 if __name__ == "__main__":

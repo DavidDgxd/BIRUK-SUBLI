@@ -1,9 +1,24 @@
 #!/usr/bin/env python
-"""Rebuild the legacy combined CLIP vector for text-only hub items.
-Before PR #81, text-only found-report items had a norm near 9.2 and acted as a
-text-to-text hub under ``match_items``. This rebuilds them from public-safe text
-and photo, backing up old vectors outside the repo before writing. Default is a
-SELECT-only dry run; writing needs ``--apply``, ``--ref-code`` and ``--yes``.
+"""Rebuild legacy combined CLIP vectors for text-only data.
+
+Two modes:
+
+* Default (one or more ``--ref-code``): rebuild the legacy ``items.embedding``
+  for text-only hub items. Before PR #81 they had a norm near 9.2 and acted as
+  a text-to-text hub under ``match_items``; this rebuilds them from public-safe
+  text and photo.
+* ``--lost-reports-zero-norm``: repair ``lost_reports`` rows whose stored 512-d
+  ``embedding`` is all zeros (issue #167). It selects only zero rows, re-embeds
+  the trimmed ``description`` through ``/embed/text`` with ``expand=true``
+  (matching ``web/src/lib/lostReport.js``), and refuses a zero output through
+  ``vector_guard.require_usable_vector``. It logs only ``ref_code``, status and
+  vector norms -- never description, contact or area text.
+
+Both modes are SELECT-only dry runs by default. Writing requires ``--apply``,
+and ``--apply`` exits with status 2 unless ``--yes`` is also passed.
+``--lost-reports-zero-norm`` cannot be combined with ``--ref-code``. Old vectors
+are backed up outside the repository before any write.
+
 Run with the venv interpreter on any OS, e.g.
 ``ai-service/venv/Scripts/python.exe ai-service/backfill_text_only_embeddings.py``
 or, with the venv active: ``python ai-service/backfill_text_only_embeddings.py``.
@@ -25,7 +40,7 @@ from vector_guard import require_usable_vector
 ROOT =Path(__file__).resolve().parent.parent
 ENV = ROOT / "ai-service" / ".env"
 FIELDS = "ref_code,title,status,category,ai_caption,image_url,embedding"
-LOST_REPORT_FIELDS = "id,ref_code,status,description,image_url,embedding"
+LOST_REPORT_FIELDS = "id,ref_code,status,description,embedding"
 DIM = 512
 TIMEOUT = 120
 HUB_NORM = 1.5
@@ -230,8 +245,24 @@ def write_lost_report_backup(path: Path, rows: list[dict], vectors: dict[str, li
     target.write_text(json.dumps(payload), encoding="utf-8")
     return target
 
-def patch_lost_report(base: str, key: str, report_id: str, vector: list[float]) -> int:
-    url = f"{base}/rest/v1/lost_reports?id=eq.{urllib.parse.quote(str(report_id))}"
+def _vector_literal(value) -> str:
+    """The row's current embedding as a pgvector literal, for a guarded PATCH."""
+    return value if isinstance(value, str) else json.dumps(value)
+
+def patch_lost_report(
+    base: str, key: str, report_id: str, vector: list[float], prior_embedding
+) -> int:
+    """PATCH only while the row still holds the zero vector we selected.
+
+    Filtering on the exact prior embedding keeps a concurrent repair from being
+    overwritten: if another run (or a person) already replaced it, no row
+    matches and this returns 0. ``return=representation`` counts what changed.
+    """
+    prior = urllib.parse.quote(_vector_literal(prior_embedding), safe="")
+    url = (
+        f"{base}/rest/v1/lost_reports?id=eq.{urllib.parse.quote(str(report_id))}"
+        f"&embedding=eq.{prior}"
+    )
     write_headers = {**headers(key), "Content-Type": "application/json",
                      "Prefer": "return=representation"}
     updated = _json(url, json.dumps({"embedding": vector}).encode(), write_headers, "PATCH")
@@ -267,7 +298,9 @@ def run_lost_reports(base: str, key: str, ai_url: str, args: argparse.Namespace)
         if row["id"] not in rebuilt:
             continue
         try:
-            updated = patch_lost_report(base, key, row["id"], rebuilt[row["id"]])
+            updated = patch_lost_report(
+                base, key, row["id"], rebuilt[row["id"]], row.get("embedding")
+            )
             if updated == 0:
                 failures += 1
                 print(f"{row['ref_code']}: write affected 0 rows", file=sys.stderr)
