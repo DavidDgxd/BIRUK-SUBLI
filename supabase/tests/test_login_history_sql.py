@@ -2,9 +2,9 @@
 
 These tests assert on the SQL that ships: the privilege model, the coarse
 failure bucket, and the admin-only read path cannot be weakened without
-failing here. The bucketed rate limit is also exercised on real Postgres by
-supabase/tests/login_history_rate_limit.sql, which the CI `schema` job runs in
-a fresh database. Run with:
+failing here. The bucketed rate limit and #182's IP-first order are also
+exercised on real Postgres by supabase/tests/login_history_rate_limit.sql,
+which the CI `schema` job runs in a fresh database. Run with:
 
     python3 -m unittest discover -s supabase/tests -p 'test_*.py'
 """
@@ -45,12 +45,15 @@ BASE = read(MIGRATIONS / "20261126120000_us37_login_history.sql")
 MIGRATION = read(MIGRATIONS / "20261127150000_us37_login_history_hardening.sql")
 PRUNE_AUDIT = read(MIGRATIONS / "20261130010000_login_history_prune_audit.sql")
 BUCKETED = read(MIGRATIONS / "20261129170000_login_history_bucketed_rate_limit.sql")
+IP_FIRST = read(MIGRATIONS / "20261130030000_login_attempt_ip_first_buckets.sql")
 SCHEMA = read(SCHEMA_SQL)
 TABLE_SHIPPED = (BASE, SCHEMA)
 SHIPPED = (MIGRATION, SCHEMA)
 PRUNE_SHIPPED = (PRUNE_AUDIT, SCHEMA)
-# #154 replaced record_login_attempt; the read RPC is still the hardening one.
-WRITE_SHIPPED = (BUCKETED, SCHEMA)
+# #154 added the bucket table; #182 last replaced record_login_attempt. The read
+# RPC is still the hardening one.
+BUCKET_TABLE_SHIPPED = (BUCKETED, SCHEMA)
+WRITE_SHIPPED = (IP_FIRST, SCHEMA)
 FUNCTIONS = ("record_login_attempt", "admin_list_login_history")
 
 
@@ -153,7 +156,7 @@ class BucketTable(unittest.TestCase):
     """The rate-limit buckets are private: no client role can read or write them."""
 
     def test_bucket_table_shape_and_privileges(self):
-        for sql in WRITE_SHIPPED:
+        for sql in BUCKET_TABLE_SHIPPED:
             self.assertIn(
                 "create table if not exists public.login_attempt_buckets ( "
                 "bucket text not null, window_start timestamptz not null, "
@@ -237,23 +240,20 @@ class WriteRpc(unittest.TestCase):
         for sql in WRITE_SHIPPED:
             fn = body(sql, "record_login_attempt")
             self.assertIn("v_window := date_trunc('minute', now());", fn)
+            # #182: a full bucket is not incremented, so it counts kept rows only.
             self.assertIn(
                 "values ('account:' || md5(lower(v_account)), v_window, 1) "
                 "on conflict (bucket, window_start) do update set hits = b.hits + 1 "
-                "returning b.hits into v_hits; if v_hits > 10 then return; end if;",
-                fn,
-            )
-            self.assertIn(
-                "nullif(current_setting('request.headers', true), '')::json "
-                "->> 'x-forwarded-for', ',', 1)), 64);",
+                "where b.hits < 10; if not found then",
                 fn,
             )
             self.assertIn(
                 "values ('ip:' || md5(v_ip), v_window, 1) "
                 "on conflict (bucket, window_start) do update set hits = b.hits + 1 "
-                "returning b.hits into v_hits; if v_hits > 30 then return; end if;",
+                "where b.hits < 30; if not found then return; end if;",
                 fn,
             )
+            self.assertNotIn("v_hits", fn)
             # Old windows are pruned, and no raw IP reaches either table.
             self.assertIn(
                 "delete from public.login_attempt_buckets b "
@@ -268,8 +268,41 @@ class WriteRpc(unittest.TestCase):
             fn = body(sql, "record_login_attempt")
             failed_insert = fn.index("insert into public.login_history")
             self.assertLess(fn.index("if v_recent >= 1000"), failed_insert)
-            self.assertLess(fn.index("if v_hits > 10"), failed_insert)
-            self.assertLess(fn.index("if v_hits > 30"), failed_insert)
+            self.assertLess(fn.index("where b.hits < 10"), failed_insert)
+            self.assertLess(fn.index("where b.hits < 30"), failed_insert)
+
+    def test_the_client_ip_prefers_the_edge_set_header(self):
+        # #182: Cloudflare sets cf-connecting-ip itself; the first
+        # x-forwarded-for entry is only the fallback where it is absent.
+        for sql in WRITE_SHIPPED:
+            fn = body(sql, "record_login_attempt")
+            self.assertIn(
+                "v_headers := nullif(current_setting('request.headers', true), '')::json;",
+                fn,
+            )
+            self.assertIn(
+                "v_ip := left(btrim(coalesce( "
+                "nullif(btrim(v_headers ->> 'cf-connecting-ip'), ''), "
+                "split_part(v_headers ->> 'x-forwarded-for', ',', 1) )), 64);",
+                fn,
+            )
+            self.assertIn("exception when others then v_ip := null;", fn)
+
+    def test_the_ip_bucket_is_checked_before_any_account_bucket(self):
+        # #182: a source whose IP bucket is full must not spend an account's
+        # budget, and an attempt the account cap drops gives its IP slot back.
+        for sql in WRITE_SHIPPED:
+            fn = body(sql, "record_login_attempt")
+            self.assertLess(
+                fn.index("values ('ip:' || md5(v_ip)"),
+                fn.index("values ('account:' || md5(lower(v_account))"),
+            )
+            account_capped = fn[fn.index("where b.hits < 10; if not found then") :]
+            self.assertIn(
+                "update public.login_attempt_buckets b set hits = b.hits - 1 "
+                "where b.bucket = 'ip:' || md5(v_ip) and b.window_start = v_window;",
+                account_capped[: account_capped.index("return;")],
+            )
 
     def test_one_uniform_void_answer(self):
         for sql in WRITE_SHIPPED:
@@ -464,7 +497,7 @@ class RetentionRpc(unittest.TestCase):
 class SchemaMirror(unittest.TestCase):
     def test_ai_service_schema_matches_the_migration(self):
         # Each function is compared with the migration that last replaced it.
-        latest = {"record_login_attempt": BUCKETED, "admin_list_login_history": MIGRATION}
+        latest = {"record_login_attempt": IP_FIRST, "admin_list_login_history": MIGRATION}
         for name in FUNCTIONS:
             self.assertEqual(
                 header(latest[name], name),
