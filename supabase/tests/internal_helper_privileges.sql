@@ -1,7 +1,9 @@
 -- #168: internal helpers are not executable by client roles, while
 -- client-callable RPCs keep their grants.
--- Run: psql -h localhost -p 5433 -U postgres -v ON_ERROR_STOP=1 \
---        -f supabase/tests/internal_helper_privileges.sql
+-- Run in a fresh database (the masking suite already defines public.match_items):
+--   createdb -h localhost -p 5433 -U postgres internal_helper_privileges
+--   psql -h localhost -p 5433 -U postgres -d internal_helper_privileges \
+--     -v ON_ERROR_STOP=1 -f supabase/tests/internal_helper_privileges.sql
 \set ON_ERROR_STOP on
 
 create extension if not exists vector;
@@ -18,6 +20,12 @@ begin
         execute 'create role service_role nologin';
     end if;
 end $$;
+
+-- Supabase's pg_default_acl grants EXECUTE on new public functions directly to
+-- these roles. Reproduce it here so this test fails if the migration ever stops
+-- revoking FROM the client roles (a `from public`-only revoke would not fix it).
+alter default privileges in schema public
+    grant execute on functions to anon, authenticated, service_role;
 
 -- Minimal stand-ins with the exact signatures the migration revokes.
 create or replace function public.touch_search_synonyms() returns trigger
@@ -117,5 +125,9 @@ begin
         end if;
     end loop;
 end $$;
+
+-- Restore the container's default ACL for any later script in this database.
+alter default privileges in schema public
+    revoke execute on functions from anon, authenticated, service_role;
 
 \echo 'internal_helper_privileges: all checks passed'
