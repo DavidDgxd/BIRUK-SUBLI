@@ -55,7 +55,8 @@ insert into public.items (id, ref_code, title, category, status, holding_office_
      '2026-11-28T02:00:00Z', 'UB_SECURITY', 'Owner claimed after the reward date', 300, 'OR-7790');
 insert into public.items (id, ref_code, title, category, status, holding_office_id) values
     ('55555555-5555-5555-5555-555555555503', 'BS-0103', 'Blue umbrella', 'General', 'held', 'UB_SECURITY'),
-    ('55555555-5555-5555-5555-555555555504', 'BS-0104', 'Old phone', 'General', 'disposed', 'UB_SECURITY');
+    ('55555555-5555-5555-5555-555555555504', 'BS-0104', 'Old phone', 'General', 'disposed', 'UB_SECURITY'),
+    ('55555555-5555-5555-5555-555555555505', 'BS-0105', 'Red jacket', 'General', 'transferred', 'UB_SECURITY');
 
 create function pg_temp.as_user(p_sub text) returns void language sql as $$
     select set_config('request.jwt.claim.sub', coalesce(p_sub, ''), true)
@@ -104,6 +105,8 @@ begin
     if v_count <> 0 then raise exception 'a held item returned a custody record'; end if;
     select count(*) into v_count from public.get_item_custody_record('55555555-5555-5555-5555-555555555504');
     if v_count <> 0 then raise exception 'a disposed item returned a custody record'; end if;
+    select count(*) into v_count from public.get_item_custody_record('55555555-5555-5555-5555-555555555505');
+    if v_count <> 0 then raise exception 'a transferred item returned a custody record'; end if;
     select count(*) into v_count from public.get_item_custody_record('55555555-5555-5555-5555-5555555555ff');
     if v_count <> 0 then raise exception 'an unknown id returned a row'; end if;
 

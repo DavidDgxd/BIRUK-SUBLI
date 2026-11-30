@@ -91,9 +91,10 @@ test.describe('holding office reloads a closed item', () => {
     const calls = await openClosedItem(page, (route) => json(route, [PAID_OUT]));
 
     expect(calls).toEqual([{ p_item_id: ITEM_ID }]);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Envelope of cash' }),
-    ).toBeVisible();
+    const heading = page.getByRole('heading', { level: 1, name: 'Envelope of cash' });
+    await expect(heading).toBeVisible();
+    // Focus moves to the record's heading once it replaces the loading state.
+    await expect(heading).toBeFocused();
     await expect(page.getByText('Paid to finder')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Item not found' })).toHaveCount(0);
 

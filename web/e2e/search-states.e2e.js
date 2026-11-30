@@ -148,6 +148,10 @@ test('shows close-but-not-confident items in the possible state', async ({
 
   await page.getByRole('link', { name: 'Possible One' }).click();
   await expect(page).toHaveURL(new RegExp(`/items/${detailId}$`));
+  // Focus lands on the item heading once it replaces the loading state.
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Possible One' }),
+  ).toBeFocused();
   await expect(page.getByText(/\d+% match/)).toHaveCount(0);
 });
 
