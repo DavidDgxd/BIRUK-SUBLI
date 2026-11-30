@@ -22,11 +22,6 @@ function reportError(error) {
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Calendar date for the report's required date bounds. */
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 /**
  * Current item count for every office (US-29).
  *
@@ -37,7 +32,9 @@ function todayIso() {
  * Resolves to a Map of office id → held item count.
  */
 export async function listOfficeHeldCounts({ signal } = {}) {
-  const today = todayIso();
+  // The campus day, like defaultUsageRange(). The held count ignores the
+  // window, but a UTC date would be yesterday in Manila before 08:00.
+  const today = manilaToday();
   let query = supabase.rpc('get_usage_report', {
     p_start_date: today,
     p_end_date: today,

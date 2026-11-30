@@ -57,6 +57,23 @@ describe('listOfficeHeldCounts', () => {
     expect(args.p_end_date).toBe(args.p_start_date);
   });
 
+  it('asks for the Manila calendar day, not the UTC one', async () => {
+    // 17:30 UTC on 29 Nov is already 01:30 on 30 Nov in Manila.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-29T17:30:00Z'));
+    try {
+      rpc.mockReturnValue(resolvedRpc());
+      await listOfficeHeldCounts({ signal: new AbortController().signal });
+      expect(rpc).toHaveBeenCalledWith('get_usage_report', {
+        p_start_date: '2026-11-30',
+        p_end_date: '2026-11-30',
+        p_office_id: null,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('marks a non-admin refusal as forbidden', async () => {
     rpc.mockReturnValue(
       resolvedRpc({

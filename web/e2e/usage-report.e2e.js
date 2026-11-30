@@ -207,6 +207,20 @@ test.describe('central admin usage report', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
+  test('keeps its column headers for screen readers at every width', async ({
+    page,
+  }) => {
+    await mockReport(page);
+    await openRoute(page, '/admin/usage-report');
+    await expect(officeRow(page, OFFICE.name)).toBeVisible();
+
+    // Phones stack the rows and hide the header row on screen, but it must
+    // stay in the accessibility tree so each count keeps its column header.
+    await expect(
+      page.getByRole('table').getByRole('columnheader'),
+    ).toHaveText(['Office', 'Logged', 'Released to owner', 'Paid to finder', 'Held now']);
+  });
+
   test('is linked from the office directory', async ({ page }) => {
     await mockReport(page);
     await openRoute(page, '/admin/offices');

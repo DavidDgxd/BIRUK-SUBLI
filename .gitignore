@@ -13,6 +13,11 @@ node_modules/
 # Build output
 dist/
 
+# Test and CLI output (Playwright reports, Supabase CLI temp files)
+test-results/
+playwright-report/
+supabase/.temp/
+
 # OS and editor files
 .DS_Store
 *.swp
