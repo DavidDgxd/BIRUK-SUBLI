@@ -13,8 +13,9 @@
 -- the table. The ceiling is about eight times the old cap, so one source can no
 -- longer crowd out the rest.
 --
--- Buckets live in a private table keyed by md5 of the label or IP, and rows are
--- deleted after five minutes. Nothing new is written to login_history, and the
+-- Buckets live in a private table keyed by md5 of the label or IP. Stale
+-- windows are pruned lazily on the next anonymous failed attempt once they are
+-- older than five minutes. Nothing new is written to login_history, and the
 -- RPC still returns nothing, so the caller cannot tell whether a row was kept.
 -- Signature, grants and the success path are unchanged.
 
