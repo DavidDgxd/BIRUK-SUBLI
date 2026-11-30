@@ -104,6 +104,8 @@ export default function ItemDetails() {
   const headingRef = useRef(null);
   const transferNoteRef = useRef(null);
   const transferFocusPendingRef = useRef(false);
+  const releaseNoteRef = useRef(null);
+  const paidOutNoteRef = useRef(null);
   const transferSelectId = useId();
   const releaseNameRef = useRef(null);
   const releaseIdRef = useRef(null);
@@ -227,6 +229,18 @@ export default function ItemDetails() {
       transferNoteRef.current.focus();
     }
   }, [loading, transferredTo]);
+
+  // A release or a cash payout ends custody, so the staff form whose button
+  // had focus disappears in the same render that shows the confirmation. Move
+  // focus to that confirmation, as the transfer does. Neither reloads the
+  // page, and both are cleared when another item opens, so each fires once.
+  useEffect(() => {
+    if (releasedTo) releaseNoteRef.current?.focus();
+  }, [releasedTo]);
+
+  useEffect(() => {
+    if (paidOut) paidOutNoteRef.current?.focus();
+  }, [paidOut]);
 
   const canTransfer = Boolean(
     item &&
@@ -618,7 +632,12 @@ export default function ItemDetails() {
                   </p>
 
                   {releasedTo && (
-                    <p className="status-note" role="status">
+                    <p
+                      className="status-note"
+                      role="status"
+                      tabIndex={-1}
+                      ref={releaseNoteRef}
+                    >
                       <Icon name="check_circle" />
                       <span>
                         Released to {releasedTo}. The item is no longer visible
@@ -642,7 +661,12 @@ export default function ItemDetails() {
                   )}
 
                   {paidOut && (
-                    <p className="status-note" role="status">
+                    <p
+                      className="status-note"
+                      role="status"
+                      tabIndex={-1}
+                      ref={paidOutNoteRef}
+                    >
                       <Icon name="check_circle" />
                       <span>
                         Cash reward paid to the finder. The item is no longer

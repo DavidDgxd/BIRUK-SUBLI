@@ -159,6 +159,12 @@ test.describe('finder cash reward payout (US-34)', () => {
       page.getByRole('form', { name: 'Release item to claimant' }),
     ).toHaveCount(0);
     await expect(page.getByText('Paid to finder')).toBeVisible();
+
+    // The payout form that had focus is gone, so focus moves to the
+    // confirmation instead of falling back to the page body.
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Cash reward paid to the finder.' }),
+    ).toBeFocused();
   });
 
   test('explains the refusal when the reward date has not arrived', async ({
@@ -249,6 +255,12 @@ test.describe('finder cash reward payout (US-34)', () => {
     await expect(
       page.getByRole('form', { name: 'Release item to claimant' }),
     ).toHaveCount(0);
+
+    // The release form that had focus is gone, so focus moves to the
+    // confirmation instead of falling back to the page body.
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Released to Maria Santos.' }),
+    ).toBeFocused();
   });
 });
 
