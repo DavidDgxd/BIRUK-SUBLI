@@ -162,9 +162,11 @@ A search needs text or a photo. Otherwise the form shows an inline error.
 ## Lost-item reports (`/report/lost`)
 
 `LostReportForm` submits through `src/lib/lostReport.js`. It embeds the description
-and an optional photo concurrently with `Promise.all`, averages the two 512-dim
-vectors using the same `combineEmbeddings` the search flow uses, then calls the
-`submit_lost_report` RPC and shows the returned `ref_code` as the receipt.
+with both towers (CLIP for the legacy combined vector and BGE for the
+two-tower reverse match) and the optional photo with CLIP, all concurrently.
+The legacy halves are averaged with `combineEmbeddings`; the per-modality
+vectors are sent as `p_text_embedding` and `p_image_embedding` (issue #151).
+The RPC then stores the report and returns the `ref_code` shown on the receipt.
 
 The RPC exists because `lost_reports` has an INSERT policy for `anon` but **no
 SELECT policy** (`contact_info` is staff-visible PII, so an anon SELECT policy
@@ -228,20 +230,20 @@ reports. The check is advisory: nothing is sent to the person who reported the
 loss, the item is not reserved, and a failed check leaves the item logged and
 the receipt valid. The officer calls the contact outside the system.
 
-The panel calls `match_lost_reports` with the item id only, so the vector stays
-in the database and only a signed-in session can run the check. The floor is
-0.68 cosine similarity and cannot be lowered (a caller may raise it); at most
-five reports come back, highest similarity first. The floor is above the CLIP
-text-only band (genuine text-only pairs measure 0.50-0.66), so a report filed
-without a photo rarely flags; a report that carries a photo flags when the
-object genuinely matches. Porting reverse match to the two-tower index so
-text-only reports can flag again is tracked in issue #151. Only `open` reports
-are considered (a report closed through the staff close path is excluded by its
-`closed_at` guard), an item that has left custody matches nothing, a report
-whose stored vector is degenerate (zero) is skipped because its similarity is
-undefined, and a pairing already dismissed for this item is left out. Dismissal
-is scoped to the one item, so the same report stays eligible for a different
-item.
+The panel calls `match_lost_reports` with the item id only, so the vectors stay
+in the database and only a signed-in session can run the check. Reverse matching
+uses the same two-tower split as public search (issue #151): the BGE text tower
+(384-dim) flags a report at `TEXT_STRONG_FLOOR` (0.75), and the CLIP image
+tower (512-dim) flags one at `IMAGE_STRONG_FLOOR` (0.82) when both the item and
+the report carry a photo embedding. A text-only report therefore flags again
+instead of being held below the old 0.68 CLIP floor. A caller may raise the bar
+on the winning score; it cannot lower the per-modality floors. At most five
+reports come back, highest similarity first. Only `open` reports are considered
+(a report closed through the staff close path is excluded by its `closed_at`
+guard), an item that has left custody matches nothing, a report whose stored
+vector is degenerate (zero) is skipped because its similarity is undefined, and
+a pairing already dismissed for this item is left out. Dismissal is scoped to
+the one item, so the same report stays eligible for a different item.
 
 The panel shows a loading state while the check runs; rows with description,
 area, date lost, contact detail and similarity; a no-close-reports message when

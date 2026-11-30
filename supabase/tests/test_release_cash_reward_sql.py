@@ -17,6 +17,8 @@ MIGRATIONS = ROOT / "supabase" / "migrations"
 PAYOUT_SQL = MIGRATIONS / "20261129120000_us34_release_cash_reward.sql"
 CLAIM_SQL = MIGRATIONS / "20261129130000_us34_owner_claim_art720.sql"
 SEARCH_SQL = MIGRATIONS / "20261129140000_us34_exclude_payout_from_search.sql"
+# Issue #151 replaces the legacy raw-cosine reverse-match body.
+TWO_TOWER_SQL = MIGRATIONS / "20261130040000_issue151_reverse_match_two_tower.sql"
 REMINDERS_SQL = MIGRATIONS / "20261127180000_us28_cash_reminders.sql"
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
 
@@ -47,6 +49,7 @@ def last_header(sql, name):
 PAYOUT = read(PAYOUT_SQL)
 CLAIM = read(CLAIM_SQL)
 SEARCH = read(SEARCH_SQL)
+TWO_TOWER = read(TWO_TOWER_SQL)
 SCHEMA = read(SCHEMA_SQL)
 
 
@@ -254,22 +257,23 @@ class ReadPathsExcludePayout(unittest.TestCase):
             self.assertIn(self.TERMINAL, body)
 
     def test_reverse_match_excludes_paid_out_items(self):
-        for sql in (SEARCH, SCHEMA):
+        for sql in (TWO_TOWER, SCHEMA):
             header = last_header(sql, "match_lost_reports")
             body = last_body(sql, "match_lost_reports")
             self.assertIn("security definer", header)
             self.assertIn("set search_path = public, pg_temp", header)
             self.assertIn(self.TERMINAL, body)
-            # The custody guard, closed-report filter and 0.68 floor stay.
-            self.assertIn("and (items.embedding <=> items.embedding) < 0.5", body)
+            # The custody guard and closed-report filter stay. Issue #151 moved
+            # scoring to the two-tower floors.
             self.assertIn("and lr.closed_at is null", body)
             self.assertIn(
-                ">= greatest(coalesce(match_threshold, 0.68), 0.68)", body
+                "where (text_similarity >= 0.75 or image_similarity >= 0.82)",
+                body,
             )
 
     def test_reverse_match_migration_matches_schema_body(self):
         self.assertEqual(
-            last_body(SEARCH, "match_lost_reports"),
+            last_body(TWO_TOWER, "match_lost_reports"),
             last_body(SCHEMA, "match_lost_reports"),
         )
 

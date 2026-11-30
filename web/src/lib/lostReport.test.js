@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { rpc, embedText, embedImageOrNull } = vi.hoisted(() => ({
+const { rpc, embedText, embedItemText, embedImageOrNull } = vi.hoisted(() => ({
   rpc: vi.fn(),
   embedText: vi.fn(),
+  embedItemText: vi.fn(),
   embedImageOrNull: vi.fn(),
 }));
 
@@ -11,6 +12,7 @@ vi.mock('./supabase.js', () => ({ supabase: { rpc } }));
 vi.mock('./aiService.js', () => ({
   MAX_EMBED_TEXT_LENGTH: 1000,
   embedText,
+  embedItemText,
   embedImageOrNull,
   SearchError: class SearchError extends Error {
     constructor(code, message) {
@@ -91,11 +93,13 @@ describe('submitLostReport', () => {
   beforeEach(() => {
     rpc.mockReset();
     embedText.mockReset();
+    embedItemText.mockReset();
     embedImageOrNull.mockReset();
   });
 
   it('returns the ref_code and close_key from the submission receipt', async () => {
     embedText.mockResolvedValue({ embedding: unitVector() });
+    embedItemText.mockResolvedValue({ embedding: unitVector(384) });
     rpc.mockReturnValue(
       rpcResult([{ ref_code: 'LR-0100', close_key: 'secret-close-key' }]),
     );
@@ -113,11 +117,48 @@ describe('submitLostReport', () => {
       p_contact_info: '0917 000 0000',
       p_image_url: null,
       p_embedding: unitVector(),
+      p_text_embedding: unitVector(384),
+      p_image_embedding: null,
     });
+  });
+
+  it('still submits with a null text embedding when the BGE service fails', async () => {
+    embedText.mockResolvedValue({ embedding: unitVector() });
+    embedItemText.mockRejectedValue(new Error('BGE service unavailable'));
+    rpc.mockReturnValue(
+      rpcResult([{ ref_code: 'LR-0101', close_key: 'secret-close-key' }]),
+    );
+
+    await expect(submitLostReport(baseReport)).resolves.toEqual({
+      refCode: 'LR-0101',
+      closeKey: 'secret-close-key',
+      usedPhoto: false,
+    });
+
+    expect(rpc).toHaveBeenCalledWith(
+      'submit_lost_report',
+      expect.objectContaining({
+        p_embedding: unitVector(),
+        p_text_embedding: null,
+      }),
+    );
+  });
+
+  it('rethrows an AbortError from the BGE tower without submitting', async () => {
+    const aborted = Object.assign(new Error('Aborted'), {
+      name: 'AbortError',
+    });
+    embedText.mockResolvedValue({ embedding: unitVector() });
+    embedItemText.mockRejectedValue(aborted);
+
+    await expect(submitLostReport(baseReport)).rejects.toBe(aborted);
+
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('rejects an incomplete receipt instead of showing a blank key', async () => {
     embedText.mockResolvedValue({ embedding: unitVector() });
+    embedItemText.mockResolvedValue({ embedding: unitVector(384) });
     rpc.mockReturnValue(rpcResult([{ ref_code: 'LR-0100', close_key: null }]));
 
     await expect(submitLostReport(baseReport)).rejects.toMatchObject({

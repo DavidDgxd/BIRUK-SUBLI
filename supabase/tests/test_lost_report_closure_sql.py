@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[2]
 CLOSE_KEY_SQL = ROOT / "supabase" / "migrations" / "20261115120000_lost_report_close_key.sql"
 STAFF_SQL = ROOT / "supabase" / "migrations" / "20261115120100_lost_report_staff_closure.sql"
 FLOOR_SQL = ROOT / "supabase" / "migrations" / "20261127051448_reverse_match_floor_closed_guard.sql"
+# Issue #151 replaces the single raw-cosine floor with per-modality scoring.
+TWO_TOWER_SQL = (
+    ROOT / "supabase" / "migrations" / "20261130040000_issue151_reverse_match_two_tower.sql"
+)
 # US-34 adds 'paid_to_finder' to the same custody exclusion list.
 US34_SEARCH_SQL = (
     ROOT / "supabase" / "migrations" / "20261129140000_us34_exclude_payout_from_search.sql"
@@ -207,36 +211,51 @@ class StaffCloseRpc(unittest.TestCase):
 
 class MatchingExclusion(unittest.TestCase):
     def test_closed_reports_are_never_candidates(self):
-        for sql in (MIGRATION_STAFF, MIGRATION_FLOOR, SCHEMA):
+        for sql in (MIGRATION_STAFF, MIGRATION_FLOOR, read(TWO_TOWER_SQL), SCHEMA):
             fn = body(sql, "match_lost_reports")
             self.assertIn("lr.status = 'open'", fn)
             self.assertIn("lr.closed_at is null", fn)
 
-    def test_existing_safety_floor_and_custody_guard_are_kept(self):
-        for sql in (MIGRATION_FLOOR, SCHEMA):
+    def test_two_tower_scoring_keeps_the_custody_guard_and_floors(self):
+        for sql in (read(TWO_TOWER_SQL), SCHEMA):
             signature = header(sql, "match_lost_reports")
             fn = body(sql, "match_lost_reports")
             self.assertIn("security definer", signature)
             self.assertIn("item_id uuid", signature)
-            self.assertIn("match_threshold float default 0.68", signature)
+            self.assertIn("match_threshold float default null", signature)
             # The terminal list may grow (US-34 adds 'paid_to_finder'), but the
             # release exclusion itself must stay stated, not dropped.
             self.assertIn("items.status not in (", fn)
             self.assertIn("'released'", fn)
             self.assertIn("'disposed'", fn)
-            self.assertIn(
-                ">= greatest(coalesce(match_threshold, 0.68), 0.68)", fn
-            )
             self.assertIn("from public.items", fn)
+            # Issue #151: each modality clears the search side's calibrated
+            # floor instead of one raw-cosine floor on the legacy vector.
+            self.assertIn(
+                "public.cosine_similarity_or_null( items.text_embedding, lr.text_embedding )",
+                fn,
+            )
+            self.assertIn(
+                "public.cosine_similarity_or_null( items.image_embedding, lr.image_embedding )",
+                fn,
+            )
+            self.assertIn(
+                "where (text_similarity >= 0.75 or image_similarity >= 0.82)",
+                fn,
+            )
+            self.assertNotIn("greatest(coalesce(match_threshold, 0.68", fn)
 
     def test_degenerate_embeddings_never_flag(self):
-        # A zero-norm embedding makes every cosine NaN, and NaN compares above
-        # any floor and sorts first, so the self-distance check is what keeps
-        # probed or degenerate rows from flagging on every intake.
-        for sql in (MIGRATION_FLOOR, SCHEMA):
+        # A zero-norm vector has no cosine. Routing every comparison through the
+        # null-returning helper is what keeps probed or degenerate rows from
+        # passing a floor (replacing the old self-distance check).
+        for sql in (read(TWO_TOWER_SQL), SCHEMA):
             fn = body(sql, "match_lost_reports")
-            self.assertIn("(items.embedding <=> items.embedding) < 0.5", fn)
-            self.assertIn("(lr.embedding <=> lr.embedding) < 0.5", fn)
+            self.assertGreaterEqual(
+                fn.count("public.cosine_similarity_or_null("), 2
+            )
+            self.assertNotIn("items.embedding <=> items.embedding", fn)
+            self.assertNotIn("lr.embedding <=> lr.embedding", fn)
 
 
 class SchemaMirror(unittest.TestCase):
@@ -249,6 +268,8 @@ class SchemaMirror(unittest.TestCase):
             + MIGRATION_FLOOR
             + " "
             + read(US34_SEARCH_SQL)
+            + " "
+            + read(TWO_TOWER_SQL)
         )
         for name in FUNCTIONS:
             self.assertEqual(
