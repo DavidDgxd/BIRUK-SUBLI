@@ -322,3 +322,14 @@ jobs:
             -c 'create database internal_helper_privileges'
           psql -h localhost -p 5433 -U postgres -d internal_helper_privileges -v ON_ERROR_STOP=1 \
             -f supabase/tests/internal_helper_privileges.sql
+
+      # A fresh database: the custody-record test builds its own offices, items
+      # and auth stand-ins, which would collide with the masking test's tables.
+      - name: Custody record tests
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5433 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c 'create database item_custody_record'
+          psql -h localhost -p 5433 -U postgres -d item_custody_record -v ON_ERROR_STOP=1 \
+            -f supabase/tests/item_custody_record.sql
