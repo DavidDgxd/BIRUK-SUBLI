@@ -310,3 +310,15 @@ jobs:
             -c 'create database zero_norm_embeddings'
           psql -h localhost -p 5433 -U postgres -d zero_norm_embeddings -v ON_ERROR_STOP=1 \
             -f supabase/tests/zero_norm_embeddings.sql
+
+      # A fresh database: the masking test on `postgres` already defines
+      # public.match_items with a different return type. It also reproduces
+      # Supabase's pg_default_acl, so it fails without the full helper revoke.
+      - name: Internal helper privilege tests
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5433 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c 'create database internal_helper_privileges'
+          psql -h localhost -p 5433 -U postgres -d internal_helper_privileges -v ON_ERROR_STOP=1 \
+            -f supabase/tests/internal_helper_privileges.sql
