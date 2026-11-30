@@ -102,6 +102,8 @@ export default function ItemDetails() {
   const [cashHolding, setCashHolding] = useState(null); // { itemId, isCash, cashAmount, rewardDate, finderName, failed }
   const [custody, setCustody] = useState(null); // { key, record } or { key, error }
   const headingRef = useRef(null);
+  const transferNoteRef = useRef(null);
+  const transferFocusPendingRef = useRef(false);
   const transferSelectId = useId();
   const releaseNameRef = useRef(null);
   const releaseIdRef = useRef(null);
@@ -202,12 +204,29 @@ export default function ItemDetails() {
 
   // Move focus to the item heading once it replaces the loading state, so
   // screen readers start there. The page always opens loading, so focusing on
-  // mount would find no heading. Keyed on the item shown, it runs once per
-  // item: the public view, or the custody record after a 404.
+  // mount would find no heading. It runs once per item: the public view, or
+  // the custody record after a 404. A reload of the same item (after a
+  // transfer) briefly clears the item, so the last focused id is remembered
+  // to keep that reload from pulling focus back to the heading.
   const headingItemId = item?.id ?? custodyRecord?.id ?? null;
+  const focusedItemIdRef = useRef(null);
   useEffect(() => {
-    if (headingItemId) headingRef.current?.focus();
+    if (headingItemId && headingItemId !== focusedItemIdRef.current) {
+      focusedItemIdRef.current = headingItemId;
+      headingRef.current?.focus();
+    }
   }, [headingItemId]);
+
+  // A transfer reloads the page, which unmounts the form whose button had
+  // focus. Once the reload finishes, focus the confirmation instead, so a
+  // screen reader reads it rather than losing its place.
+  useEffect(() => {
+    if (!transferFocusPendingRef.current || loading || !transferredTo) return;
+    if (transferNoteRef.current) {
+      transferFocusPendingRef.current = false;
+      transferNoteRef.current.focus();
+    }
+  }, [loading, transferredTo]);
 
   const canTransfer = Boolean(
     item &&
@@ -309,6 +328,7 @@ export default function ItemDetails() {
       setTransferredTo(target?.name ?? 'The selected office');
       setSelectedOfficeId('');
       setTransferStatus('idle');
+      transferFocusPendingRef.current = true;
       setAttempt((n) => n + 1);
     } catch (transferFailure) {
       if (import.meta.env.DEV) console.error('[ItemDetails]', transferFailure);
@@ -608,7 +628,12 @@ export default function ItemDetails() {
                   )}
 
                   {transferredTo && !releasedTo && (
-                    <p className="status-note" role="status">
+                    <p
+                      className="status-note"
+                      role="status"
+                      tabIndex={-1}
+                      ref={transferNoteRef}
+                    >
                       <Icon name="check_circle" />
                       <span>
                         Custody updated. {transferredTo} now holds this item.
