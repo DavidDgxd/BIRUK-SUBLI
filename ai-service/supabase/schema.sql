@@ -2205,7 +2205,9 @@ revoke all on table public.login_history_prune_audit
     from public, anon, authenticated, service_role;
 
 -- #154: private per-source rate-limit buckets for anonymous failed sign-ins.
--- The migration is supabase/migrations/20261129170000_login_history_bucketed_rate_limit.sql.
+-- The migration is supabase/migrations/20261129170000_login_history_bucketed_rate_limit.sql;
+-- #182 (20261130030000_login_attempt_ip_first_buckets.sql) changed the IP source
+-- and bucket order in record_login_attempt.
 create table if not exists public.login_attempt_buckets (
     bucket text not null,
     window_start timestamptz not null,
@@ -2241,8 +2243,8 @@ declare
     v_reason    text;
     v_recent    bigint;
     v_window    timestamptz;
+    v_headers   json;
     v_ip        text;
-    v_hits      integer;
 begin
     -- Both free-text fields are bounded so a scripted caller cannot bloat the
     -- table or smuggle a long payload into the admin view.
@@ -2270,32 +2272,45 @@ begin
             delete from public.login_attempt_buckets b
              where b.window_start < v_window - interval '5 minutes';
 
-            insert into public.login_attempt_buckets as b (bucket, window_start, hits)
-            values ('account:' || md5(lower(v_account)), v_window, 1)
-            on conflict (bucket, window_start) do update set hits = b.hits + 1
-            returning b.hits into v_hits;
-            if v_hits > 10 then
-                return;
-            end if;
-
-            -- PostgREST exposes the request headers as JSON. A missing or
-            -- unreadable header just skips the IP bucket.
+            -- PostgREST exposes the request headers as JSON (#182). The hosted
+            -- edge is Cloudflare, which sets cf-connecting-ip itself; the first
+            -- x-forwarded-for entry is a client-forgeable fallback for local
+            -- and self-hosted stacks. A missing or unreadable header just skips
+            -- the IP bucket.
             begin
-                v_ip := left(btrim(split_part(
-                    nullif(current_setting('request.headers', true), '')::json
-                        ->> 'x-forwarded-for',
-                    ',', 1)), 64);
+                v_headers := nullif(current_setting('request.headers', true), '')::json;
+                v_ip := left(btrim(coalesce(
+                    nullif(btrim(v_headers ->> 'cf-connecting-ip'), ''),
+                    split_part(v_headers ->> 'x-forwarded-for', ',', 1)
+                )), 64);
             exception when others then
                 v_ip := null;
             end;
+
+            -- IP first, and a bucket only counts kept attempts (#182): a full
+            -- bucket is not incremented, so a source whose IP bucket is full
+            -- cannot spend any account's budget.
             if coalesce(v_ip, '') <> '' then
                 insert into public.login_attempt_buckets as b (bucket, window_start, hits)
                 values ('ip:' || md5(v_ip), v_window, 1)
                 on conflict (bucket, window_start) do update set hits = b.hits + 1
-                returning b.hits into v_hits;
-                if v_hits > 30 then
+                 where b.hits < 30;
+                if not found then
                     return;
                 end if;
+            end if;
+
+            insert into public.login_attempt_buckets as b (bucket, window_start, hits)
+            values ('account:' || md5(lower(v_account)), v_window, 1)
+            on conflict (bucket, window_start) do update set hits = b.hits + 1
+             where b.hits < 10;
+            if not found then
+                -- The account is capped: give back the IP slot this attempt took.
+                if coalesce(v_ip, '') <> '' then
+                    update public.login_attempt_buckets b set hits = b.hits - 1
+                     where b.bucket = 'ip:' || md5(v_ip) and b.window_start = v_window;
+                end if;
+                return;
             end if;
         end if;
 
