@@ -97,6 +97,7 @@ const PATHS = {
       <circle cx="15" cy="9" r="1" />
     </>
   ),
+  home: <path d="m3 11 9-8 9 8M5 9v12h5v-7h4v7h5V9" />,
   hourglass_top: <path d="M7 3h10M7 21h10M8 3v4l4 4 4-4V3M8 21v-4l4-4 4 4v4" />,
   info: (
     <>
