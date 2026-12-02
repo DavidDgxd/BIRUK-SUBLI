@@ -198,7 +198,7 @@ export default function LostReportForm({ onReceiptChange }) {
         aria-labelledby={receiptTitleId}
       >
         <h2 className="receipt-panel__title" id={receiptTitleId}>
-          Save your receipt
+          Save your reference code
         </h2>
         <dl className="receipt-details">
           <div className="receipt-details__row">

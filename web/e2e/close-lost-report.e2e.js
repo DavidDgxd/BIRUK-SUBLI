@@ -48,7 +48,7 @@ test.describe('lost report submission receipt', () => {
     await page.locator('form [type=submit]').click();
 
     await expect(
-      page.getByRole('heading', { name: 'Save your receipt' }),
+      page.getByRole('heading', { name: 'Save your reference code' }),
     ).toBeVisible();
     await expect(page.locator('.receipt')).toHaveText('LR-0100');
 
