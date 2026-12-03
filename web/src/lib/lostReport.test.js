@@ -95,6 +95,44 @@ describe('submitLostReport', () => {
     });
   });
 
+  it('omits p_time_lost when the optional time is blank', async () => {
+    embedText.mockResolvedValue({ embedding: unitVector() });
+    embedItemText.mockResolvedValue({ embedding: unitVector(384) });
+    rpc.mockReturnValue(rpcResult([{ ref_code: 'LR-0100' }]));
+
+    await submitLostReport(baseReport);
+
+    const [, params] = rpc.mock.calls[0];
+    expect(params).not.toHaveProperty('p_time_lost');
+  });
+
+  it('omits p_time_lost when the optional time is null or whitespace', async () => {
+    embedText.mockResolvedValue({ embedding: unitVector() });
+    embedItemText.mockResolvedValue({ embedding: unitVector(384) });
+    rpc.mockReturnValue(rpcResult([{ ref_code: 'LR-0100' }]));
+
+    await submitLostReport({ ...baseReport, timeLost: null });
+    await submitLostReport({ ...baseReport, timeLost: '   ' });
+
+    for (const [, params] of rpc.mock.calls) {
+      expect(params).not.toHaveProperty('p_time_lost');
+    }
+  });
+
+  it('sends the optional time when the citizen gives one', async () => {
+    embedText.mockResolvedValue({ embedding: unitVector() });
+    embedItemText.mockResolvedValue({ embedding: unitVector(384) });
+    rpc.mockReturnValue(rpcResult([{ ref_code: 'LR-0102' }]));
+
+    const receipt = await submitLostReport({ ...baseReport, timeLost: '14:30' });
+
+    expect(receipt).toEqual({ refCode: 'LR-0102', usedPhoto: false });
+    expect(rpc).toHaveBeenCalledWith(
+      'submit_lost_report',
+      expect.objectContaining({ p_time_lost: '14:30' }),
+    );
+  });
+
   it('still submits with a null text embedding when the BGE service fails', async () => {
     embedText.mockResolvedValue({ embedding: unitVector() });
     embedItemText.mockRejectedValue(new Error('BGE service unavailable'));
@@ -151,6 +189,7 @@ describe('staffLookupLostReport', () => {
           description: 'Blue backpack',
           area_route: 'Session Road',
           date_lost: '2026-11-10',
+          time_lost: '14:30:00',
           status: 'open',
           // Still present if an older database answers, so the mapping is what
           // keeps them out of the UI. close_key is retired (issue #193) but a
@@ -169,6 +208,7 @@ describe('staffLookupLostReport', () => {
       description: 'Blue backpack',
       areaRoute: 'Session Road',
       dateLost: '2026-11-10',
+      timeLost: '14:30:00',
       status: 'open',
     });
     expect(summary).not.toHaveProperty('contactInfo');
@@ -177,6 +217,25 @@ describe('staffLookupLostReport', () => {
     expect(rpc).toHaveBeenCalledWith('staff_lookup_lost_report', {
       p_ref_code: 'LR-0100',
     });
+  });
+
+  it('maps a missing time to null instead of crashing the counter', async () => {
+    rpc.mockReturnValue(
+      rpcResult([
+        {
+          ref_code: 'LR-0103',
+          description: 'Grey umbrella',
+          area_route: 'Main gate',
+          date_lost: '2026-11-11',
+          time_lost: null,
+          status: 'open',
+        },
+      ]),
+    );
+
+    await expect(
+      staffLookupLostReport({ refCode: 'LR-0103' }),
+    ).resolves.toMatchObject({ refCode: 'LR-0103', timeLost: null });
   });
 
   it('resolves to null when no report carries that ref code', async () => {

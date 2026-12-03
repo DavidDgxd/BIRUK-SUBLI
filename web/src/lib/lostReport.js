@@ -15,7 +15,8 @@ import { combineEmbeddings } from './searchItems.js';
  * it against items as they are logged, plus the per-modality vectors that
  * reverse matching now scores (issue #151): a 384-dim BGE text embedding and a
  * 512-dim CLIP image embedding when a photo is supplied. The description is
- * required; a photo is optional. Photos are NOT uploaded or stored — there is
+ * required; a photo and a time of day (issue 188, p_time_lost) are optional.
+ * Photos are NOT uploaded or stored — there is
  * no Storage bucket yet — so image_url is always inserted as null. If the photo
  * cannot be embedded, the report still goes through on text alone (see
  * embedImageOrNull in aiService).
@@ -127,6 +128,7 @@ export async function submitLostReport({
   description,
   areaRoute,
   dateLost,
+  timeLost,
   contactInfo,
   photo,
   signal,
@@ -145,7 +147,7 @@ export async function submitLostReport({
     [textResult.embedding, photoEmbedding].filter(Boolean),
   );
 
-  let query = supabase.rpc('submit_lost_report', {
+  const params = {
     p_description: description.trim(),
     p_area_route: areaRoute.trim(),
     p_date_lost: dateLost,
@@ -154,7 +156,13 @@ export async function submitLostReport({
     p_embedding: embedding,
     p_text_embedding: itemTextResult?.embedding ?? null,
     p_image_embedding: photoEmbedding,
-  });
+  };
+  // The time is optional (issue 188): only send it when the citizen gave one,
+  // so the database stores null instead of an empty string Postgres rejects.
+  const cleanTime = String(timeLost ?? '').trim();
+  if (cleanTime) params.p_time_lost = cleanTime;
+
+  let query = supabase.rpc('submit_lost_report', params);
   if (signal) query = query.abortSignal(signal);
 
   const { data, error } = await query;
@@ -206,6 +214,7 @@ export async function staffLookupLostReport({ refCode, signal }) {
     description: row.description,
     areaRoute: row.area_route,
     dateLost: row.date_lost,
+    timeLost: row.time_lost ?? null,
     status: row.status,
   };
 }

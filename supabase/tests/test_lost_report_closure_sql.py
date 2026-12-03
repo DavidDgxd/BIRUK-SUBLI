@@ -30,6 +30,12 @@ RETIRE_SQL = (
 CONTACT_SQL = sorted(
     (ROOT / "supabase" / "migrations").glob("*_issue231_contact_format.sql")
 )[0]
+# Issue 188 adds an optional time_lost column, submission parameter and staff
+# lookup column. It runs after the contact migration and supersedes its
+# submit_lost_report and staff_lookup_lost_report.
+TIME_LOST_SQL = (
+    ROOT / "supabase" / "migrations" / "20261211120000_issue188_optional_time_lost.sql"
+)
 # US-34 adds 'paid_to_finder' to the same custody exclusion list.
 US34_SEARCH_SQL = (
     ROOT / "supabase" / "migrations" / "20261129140000_us34_exclude_payout_from_search.sql"
@@ -78,6 +84,7 @@ MIGRATION_FLOOR = read(FLOOR_SQL)
 MIGRATION_RETIRE = read(RETIRE_SQL)
 MIGRATION_US44 = read(US44_SQL)
 MIGRATION_CONTACT = read(CONTACT_SQL)
+MIGRATION_TIME_LOST = read(TIME_LOST_SQL)
 SCHEMA = read(SCHEMA_SQL)
 FUNCTIONS = (
     "submit_lost_report",
@@ -147,6 +154,58 @@ class PublicCloseRetired(unittest.TestCase):
             "to anon, authenticated",
             MIGRATION_RETIRE,
         )
+
+
+class OptionalTimeLost(unittest.TestCase):
+    """Issue 188: the time is optional and never required at write or read."""
+
+    def test_column_is_nullable_time(self):
+        self.assertIn(
+            "alter table public.lost_reports add column if not exists time_lost time",
+            MIGRATION_TIME_LOST,
+        )
+        # The schema mirror declares the column with no NOT NULL / DEFAULT that
+        # would turn an omitted time into a value.
+        self.assertIn("time_lost time,", SCHEMA)
+        self.assertNotRegex(SCHEMA, r"time_lost time not null")
+
+    def test_submission_accepts_a_nullable_trailing_time_argument(self):
+        for sql in (MIGRATION_TIME_LOST, SCHEMA):
+            signature = header(sql, "submit_lost_report")
+            fn = body(sql, "submit_lost_report")
+            self.assertIn("p_time_lost time default null", signature)
+            # A trailing defaulted argument keeps older clients working without
+            # a time, and the schema still returns only the ref_code.
+            self.assertIn("returns table (ref_code text)", signature)
+            self.assertIn("p_time_lost,", fn)
+            self.assertIn("date_lost, time_lost,", fn)
+
+    def test_submission_grants_name_the_new_signature(self):
+        args = "text, text, date, text, text, vector, vector, vector, time"
+        for sql in (MIGRATION_TIME_LOST, SCHEMA):
+            self.assertIn(
+                f"revoke all on function public.submit_lost_report( {args} ) "
+                "from public",
+                sql,
+            )
+            self.assertIn(
+                f"grant execute on function public.submit_lost_report( {args} ) "
+                "to anon, authenticated",
+                sql,
+            )
+
+    def test_staff_lookup_returns_the_time_and_is_recreated(self):
+        self.assertIn(
+            "drop function if exists public.staff_lookup_lost_report(text)",
+            MIGRATION_TIME_LOST,
+        )
+        for sql in (MIGRATION_TIME_LOST, SCHEMA):
+            signature = header(sql, "staff_lookup_lost_report")
+            fn = body(sql, "staff_lookup_lost_report")
+            self.assertIn("time_lost time,", signature)
+            self.assertIn("lr.time_lost,", fn)
+            # The rest of the counter contract is untouched.
+            self.assertIn("o.status = 'active'", fn)
 
 
 class CloseStatusTests(unittest.TestCase):
@@ -362,6 +421,8 @@ class SchemaMirror(unittest.TestCase):
             + MIGRATION_US44
             + " "
             + MIGRATION_CONTACT
+            + " "
+            + MIGRATION_TIME_LOST
         )
         for name in FUNCTIONS:
             self.assertEqual(
