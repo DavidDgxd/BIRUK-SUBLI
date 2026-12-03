@@ -73,8 +73,65 @@ test.describe('lost report submission receipt', () => {
     });
     expect(calls[0].p_date_lost).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(calls[0].p_embedding).toHaveLength(512);
+    // Issue #188: a blank optional time is omitted, so the row stays null.
+    expect(calls[0]).not.toHaveProperty('p_time_lost');
     expect(Object.keys(calls[0]).some((key) => /close/i.test(key))).toBe(false);
   });
+
+  for (const { name, time, expected } of [
+    { name: 'without a time', time: '', expected: undefined },
+    { name: 'with an optional time', time: '14:30', expected: '14:30' },
+  ]) {
+    test(`submits ${name}`, async ({ page }) => {
+      const submissions = await mockRpc(page, 'submit_lost_report', () =>
+        ok([{ ref_code: 'LR-0100' }]),
+      );
+
+      await openRoute(page, '/report/lost');
+
+      // The optional time sits beside the date, is not required, and is not
+      // coupled to the date's future limit.
+      const timeInput = page.getByLabel('Time lost');
+      await expect(timeInput).toHaveAttribute('type', 'time');
+      await expect(timeInput).not.toHaveAttribute('required');
+      await expect(timeInput).not.toHaveAttribute('max');
+      await expect(timeInput).toHaveAttribute(
+        'aria-describedby',
+        /.+/,
+      );
+
+      // Beside the date: the two sit on the same line at tablet and wider, and
+      // stack without horizontal overflow on phones.
+      const dateBox = (await page.getByLabel('Date lost').boundingBox());
+      const timeBox = await timeInput.boundingBox();
+      if (page.viewportSize().width >= 512) {
+        expect(Math.abs(timeBox.y - dateBox.y)).toBeLessThan(dateBox.height);
+      } else {
+        expect(timeBox.y).toBeGreaterThan(dateBox.y);
+      }
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      );
+      expect(overflow).toBe(0);
+
+      await page.getByLabel('What did you lose?').fill('Blue backpack');
+      await page.getByLabel('Where do you think you lost it?').fill('Session Road');
+      if (time) await timeInput.fill(time);
+      await page.locator('form [type=submit]').click();
+
+      await expect(
+        page.getByRole('heading', { name: 'Save your reference code' }),
+      ).toBeVisible();
+      expect(submissions).toHaveLength(1);
+      if (expected) {
+        expect(submissions[0].p_time_lost).toBe(expected);
+      } else {
+        expect(submissions[0]).not.toHaveProperty('p_time_lost');
+      }
+    });
+  }
 
   test('offers a single Home action and returns to the landing page', async ({
     page,
@@ -199,6 +256,33 @@ test.describe('staff counter lookup', () => {
     ).toBeVisible();
     expect(closes).toEqual([{ p_ref_code: 'LR-0100' }]);
   });
+
+  // Issue #188: the time the citizen gave is shown beside the date, and a
+  // report filed without one simply omits the row.
+  for (const { name, time_lost, shown } of [
+    { name: 'shows the optional time lost', time_lost: '14:30:00', shown: '2:30 pm' },
+    { name: 'omits the time row when none was given', time_lost: null, shown: null },
+  ]) {
+    test(name, async ({ page }) => {
+      await mockRpc(page, 'staff_lookup_lost_report', () =>
+        ok([{ ...foundReport, time_lost }]),
+      );
+
+      await openRoute(page, '/staff/items');
+      await page.getByLabel('Citizen reference code').fill('LR-0100');
+      await page.getByRole('button', { name: 'Look Up' }).click();
+
+      const panel = page.locator('.counter-close__report');
+      await expect(panel.getByText('Blue backpack with a logo')).toBeVisible();
+      await expect(panel.getByText('10 Nov 2026')).toBeVisible();
+      if (shown) {
+        await expect(panel.getByText('Time lost', { exact: true })).toBeVisible();
+        await expect(panel.getByText(shown)).toBeVisible();
+      } else {
+        await expect(panel.getByText('Time lost')).toHaveCount(0);
+      }
+    });
+  }
 
   test('leaves a report that is not open untouched', async ({ page }) => {
     const lookups = await mockRpc(page, 'staff_lookup_lost_report', () =>

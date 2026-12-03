@@ -168,6 +168,13 @@ The legacy halves are averaged with `combineEmbeddings`; the per-modality
 vectors are sent as `p_text_embedding` and `p_image_embedding` (issue #151).
 The RPC then stores the report and returns the `ref_code` shown on the confirmation screen.
 
+**Date lost** is required and cannot be in the future. **Time lost (optional)**
+sits beside it as an `<input type="time">` (issue #188): it is not required, has
+no future-time coupling, stacks under the date on phones and shares a row from
+`32rem` up. The client sends `p_time_lost` only when it is filled — a blank
+field is omitted, so `lost_reports.time_lost` stays `null`. The counter close
+panel shows it when present and omits the row otherwise.
+
 The confirmation shows **only** the reference code and guidance to bring or
 quote it at the Security Office counter. There is no private close link, no copy
 button and no close key (issue #193). See [Closing a lost report](#closing-a-lost-report).
@@ -211,7 +218,7 @@ office looks the report up and closes it from the counter panel on
 `/staff/items`:
 
 - `staff_lookup_lost_report(p_ref_code)` projects only the ref code, description,
-  area, date and status — never `contact_info`.
+  area, date, optional time and status — never `contact_info`.
 - `staff_close_lost_report(p_ref_code)` closes only an `open` report, records
   `closed_at` and `closed_by = 'staff'`, and is idempotent for a report that is
   already closed. Both require a signed-in active office or the `central_admin`

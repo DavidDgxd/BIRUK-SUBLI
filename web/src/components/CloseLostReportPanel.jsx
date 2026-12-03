@@ -17,6 +17,22 @@ function formatDate(value) {
   }).format(date);
 }
 
+/**
+ * A Postgres `time` comes back as "HH:MM:SS". Show the local 12-hour clock
+ * ("2:30 PM"); the report is filed in Philippine time, the counter's own.
+ */
+function formatTime(value) {
+  const match = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value ?? '');
+  if (!match) return null;
+  const date = new Date();
+  date.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(date);
+}
+
 /*
  * Counter closure for a citizen who brings or quotes their reference code.
  *
@@ -109,6 +125,7 @@ export default function CloseLostReportPanel() {
   const looking = status === 'looking';
   const closed = report?.status === 'closed';
   const dateLost = formatDate(report?.dateLost);
+  const timeLost = formatTime(report?.timeLost);
 
   return (
     <section
@@ -196,6 +213,12 @@ export default function CloseLostReportPanel() {
                 <div className="receipt-details__row">
                   <dt>Date lost</dt>
                   <dd>{dateLost}</dd>
+                </div>
+              )}
+              {timeLost && (
+                <div className="receipt-details__row">
+                  <dt>Time lost</dt>
+                  <dd>{timeLost}</dd>
                 </div>
               )}
               <div className="receipt-details__row">
