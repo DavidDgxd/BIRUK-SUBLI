@@ -3,7 +3,6 @@ import Landing from './pages/Landing.jsx';
 import SearchResults from './pages/SearchResults.jsx';
 import ReportLost from './pages/ReportLost.jsx';
 import ReportFound from './pages/ReportFound.jsx';
-import CloseLostReport from './pages/CloseLostReport.jsx';
 import StaffIntake from './pages/StaffIntake.jsx';
 import StaffItems from './pages/StaffItems.jsx';
 import StaffLogin from './pages/StaffLogin.jsx';
@@ -17,11 +16,13 @@ import RoutePlaceholder from './pages/RoutePlaceholder.jsx';
 
 /*
  * Route table. "/", "/search", "/report/lost", "/report/found",
- * "/close-report", "/offices", "/staff/login", "/staff/intake", "/staff/items",
+ * "/offices", "/staff/login", "/staff/intake", "/staff/items",
  * "/admin/offices", "/admin/login-history", "/admin/usage-report" and
  * "/items/:id" are built.
  * The remaining paths are linked from the landing page and render a placeholder
- * until their features land.
+ * until their features land. There is no public "/close-report" route: lost
+ * reports are closed by staff at the counter (issue #193), so any old close
+ * link now falls through to the "Page not found" placeholder.
  */
 export default function App() {
   return (
@@ -32,7 +33,6 @@ export default function App() {
       <Route path="/items/:id" element={<ItemDetails />} />
       <Route path="/report/lost" element={<ReportLost />} />
       <Route path="/report/found" element={<ReportFound />} />
-      <Route path="/close-report" element={<CloseLostReport />} />
       <Route path="/offices" element={<Offices />} />
       <Route path="/staff/intake" element={<StaffIntake />} />
       <Route path="/staff/items" element={<StaffItems />} />
