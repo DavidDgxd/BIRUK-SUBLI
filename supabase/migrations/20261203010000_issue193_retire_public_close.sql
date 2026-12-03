@@ -12,7 +12,9 @@
 --      report with a key (the grant goes with the function);
 --   2. drops the close_key column and its index/constraint, so no key is stored
 --      and a fallback RPC cannot be re-created against it;
---   3. narrows closed_by to 'staff' — no row can ever be attributed to 'self';
+--   3. keeps closed_by readable as 'staff' or the historical 'self' (the only
+--      writers now are the staff RPCs), preserving old audit rows instead of
+--      rewriting them;
 --   4. re-creates submit_lost_report returning only ref_code (no close_key).
 --
 -- It does NOT edit the applied US-33 migrations; it supersedes them. The
@@ -33,19 +35,15 @@ alter table public.lost_reports
     drop column if exists close_key;
 
 -- ----------------------------------------------------------------------------
--- 3. Closure is staff-only. Historical 'self' rows (if any remained open) keep
--- their closed_at; their closed_by is reattributed to the counter, because the
--- supported closure path is staff and a stale 'self' would imply a public
--- close that no longer exists.
+-- 3. Closure is staff-only. No function writes 'self' any more (the keyed
+--    close RPC above is gone), but 'self' stays in the check so historical rows
+--    keep their original audit attribution instead of being rewritten to
+--    'staff'. The constraint is recreated only to state that intent plainly.
 -- ----------------------------------------------------------------------------
-update public.lost_reports
-   set closed_by = 'staff'
- where closed_by = 'self';
-
 alter table public.lost_reports
     drop constraint if exists lost_reports_closed_by_check,
     add constraint lost_reports_closed_by_check
-        check (closed_by is null or closed_by = 'staff');
+        check (closed_by is null or closed_by in ('self', 'staff'));
 
 -- ----------------------------------------------------------------------------
 -- 4. Submission receipt is the ref_code only. The signature is unchanged, so

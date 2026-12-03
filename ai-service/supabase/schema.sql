@@ -786,9 +786,10 @@ create table if not exists public.lost_reports (
         status in ('open', 'resolved', 'closed_by_user', 'closed')
     ),
     -- Closure is staff-only (issue #193): there is no public close_key. A
-    -- citizen closes a report by quoting the ref_code to a counter.
+    -- citizen closes a report by quoting the ref_code to a counter. 'self' is
+    -- kept only so pre-#193 rows retain their original attribution.
     closed_at timestamptz,
-    closed_by text check (closed_by is null or closed_by = 'staff'),
+    closed_by text check (closed_by is null or closed_by in ('self', 'staff')),
     created_at timestamptz default timezone('utc'::text, now()) not null
 );
 

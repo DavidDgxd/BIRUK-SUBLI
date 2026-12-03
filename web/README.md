@@ -220,7 +220,9 @@ office looks the report up and closes it from the counter panel on
 There is no public `/close-report` route, no close link and no `close_key`
 column. The US-33 public self-close RPC `close_lost_report_by_key` was dropped
 by `supabase/migrations/20261203010000_issue193_retire_public_close.sql`, which
-also removes the `close_key` column and narrows `closed_by` to `'staff'`. An
+also removes the `close_key` column. Only the staff RPCs write `closed_by` now;
+the `'self'` value stays valid in the check so pre-#193 rows keep their original
+attribution instead of being rewritten. An
 old `/close-report?ref=…&key=…` link now falls through to the "Page not found"
 placeholder and closes nothing. Once a report is closed it is excluded from
 reverse matching by its `closed_at` guard.

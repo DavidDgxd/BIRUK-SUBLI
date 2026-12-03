@@ -106,17 +106,16 @@ class PublicCloseRetired(unittest.TestCase):
             self.assertNotIn("close_key", signature)
             self.assertNotIn("close_key", fn)
 
-    def test_closure_is_staff_only(self):
+    def test_closure_is_staff_only_but_history_is_preserved(self):
+        # 'self' is no longer reachable (the keyed close RPC is dropped), but the
+        # check keeps it so pre-#193 rows keep their original attribution rather
+        # than being rewritten to 'staff'.
         for sql in (MIGRATION_RETIRE, SCHEMA):
             self.assertIn(
-                "closed_by is null or closed_by = 'staff'", sql
+                "closed_by is null or closed_by in ('self', 'staff')", sql
             )
-            self.assertNotIn("closed_by in ('self', 'staff')", sql)
-        # Any historical 'self' row is reattributed before the constraint lands.
-        self.assertLess(
-            MIGRATION_RETIRE.index("where closed_by = 'self'"),
-            MIGRATION_RETIRE.index("add constraint lost_reports_closed_by_check"),
-        )
+        # No data rewrite of historical audit rows.
+        self.assertNotIn("set closed_by = 'staff'", MIGRATION_RETIRE)
 
     def test_submission_signature_and_grants_are_unchanged(self):
         args = "text, text, date, text, text, vector, vector, vector"
