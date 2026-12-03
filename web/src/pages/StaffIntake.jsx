@@ -50,11 +50,12 @@ export default function StaffIntake() {
 
           <div className="page-head">
             <h1 tabIndex={-1} ref={headingRef}>
-              Log a found item
+              Record a found item
             </h1>
             <p className="lead">
-              Record an item handed in at the counter. It becomes searchable
-              immediately and stays in your office&rsquo;s custody until release.
+              Record an item handed in at the counter. It can be searched for
+              straight away and is held by {office?.name ?? 'your office'} until
+              it is returned to its owner.
             </p>
           </div>
 
