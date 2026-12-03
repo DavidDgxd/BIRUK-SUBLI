@@ -32,6 +32,8 @@ import {
   staffCloseLostReport,
   staffLookupLostReport,
   submitLostReport,
+  lostDateError,
+  lostDateWindow,
 } from './lostReport.js';
 
 function unitVector(dim = 512) {
@@ -431,5 +433,31 @@ describe('staffCloseLostReport', () => {
     expect(failure).toBeInstanceOf(LostReportError);
     expect(failure.code).toBe('db');
     expect(failure.message).not.toContain('fetch');
+  });
+});
+
+describe('lost date window (#189)', () => {
+  // Noon local time, so the offset maths cannot straddle midnight.
+  const now = new Date(2026, 11, 3, 12, 0, 0);
+
+  it('spans today back to 30 days ago', () => {
+    expect(lostDateWindow(now)).toEqual({ min: '2026-11-03', max: '2026-12-03' });
+  });
+
+  it('accepts today and exactly 30 days ago', () => {
+    expect(lostDateError('2026-12-03', now)).toBe('');
+    expect(lostDateError('2026-11-03', now)).toBe('');
+  });
+
+  it('rejects 31 days ago and names the window', () => {
+    expect(lostDateError('2026-11-02', now)).toMatch(/more than 30 days ago/);
+  });
+
+  it('rejects tomorrow as a future date', () => {
+    expect(lostDateError('2026-12-04', now)).toMatch(/future/);
+  });
+
+  it('asks for a date when none is chosen', () => {
+    expect(lostDateError('', now)).toBe('Choose the date you lost it.');
   });
 });

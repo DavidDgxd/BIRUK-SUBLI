@@ -97,6 +97,34 @@ async function embedItemTextOrNull(text, signal) {
   }
 }
 
+/** How many days back a lost date may be. Mirrors submit_lost_report (#189). */
+export const MAX_DAYS_AGO = 30;
+
+/** Local calendar date as YYYY-MM-DD, offset by whole days (negative = past). */
+function localIso(now, offsetDays) {
+  const date = new Date(now.getTime());
+  date.setDate(date.getDate() + offsetDays);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** The selectable lost-date range, inclusive at both ends: { min, max }. */
+export function lostDateWindow(now = new Date()) {
+  return { min: localIso(now, -MAX_DAYS_AGO), max: localIso(now, 0) };
+}
+
+/** An error message for an out-of-range lost date, or '' when it is allowed. */
+export function lostDateError(dateLost, now = new Date()) {
+  if (!dateLost) return 'Choose the date you lost it.';
+  const { min, max } = lostDateWindow(now);
+  if (dateLost > max) return 'The date you lost it cannot be in the future.';
+  if (dateLost < min) {
+    return `The date you lost it cannot be more than ${MAX_DAYS_AGO} days ago.`;
+  }
+  return '';
+}
+
 /**
  * Embeds the description and the optional photo concurrently, averages the
  * vectors for the legacy combined column, and stores the report with the
