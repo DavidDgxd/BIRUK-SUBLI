@@ -7,7 +7,7 @@ import {
   staffLookupLostReport,
 } from '../lib/lostReport.js';
 
-function formatDate(value) {
+export function formatDate(value) {
   if (!value) return null;
   const date = new Date(`${value}T00:00:00`);
   if (Number.isNaN(date.getTime())) return null;
@@ -22,11 +22,16 @@ function formatDate(value) {
  * A Postgres `time` comes back as "HH:MM:SS". Show the local 12-hour clock
  * ("2:30 PM"); the report is filed in Philippine time, the counter's own.
  */
-function formatTime(value) {
-  const match = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value ?? '');
+export function formatTime(value) {
+  const match = /^(\d{2}):(\d{2})(?::\d\d(?:\.\d+)?)?$/.exec(value ?? '');
   if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  // A Postgres time is 00:00–23:59. Reject the rest rather than let
+  // Date.setHours roll "24:60" into a different clock reading.
+  if (hours > 23 || minutes > 59) return null;
   const date = new Date();
-  date.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  date.setHours(hours, minutes, 0, 0);
   return new Intl.DateTimeFormat('en-GB', {
     hour: 'numeric',
     minute: '2-digit',
