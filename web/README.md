@@ -143,7 +143,7 @@ shared.
 | `/offices` | Public drop-off office directory (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
-| `/staff/items` | Items currently held by the signed-in office (built) |
+| `/staff/items` | Items currently held by the signed-in office, with one dashboard search for held items and lost-report codes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |
@@ -255,6 +255,21 @@ session (`VITE_STAFF_DEV_SESSION`) runs on the anon key, which has no execute
 grant on the match or dismissal RPC, so the panel shows an explicit unavailable
 state and makes no call. Flags and contact detail live in memory for the life of
 the receipt only; nothing is written to client storage.
+
+## Dashboard search (`/staff/items`)
+
+US-42 adds one search box to the held-items page. Typing filters the
+already office-scoped list in the browser by title, category or reference code
+(`BS-…`); matching is case-insensitive and ignores surrounding whitespace, so
+clearing the box restores the full list without a reload. A complete
+lost-report code (`LR-…`) also calls `staffLookupLostReport` after a short
+debounce; a newer query aborts the older request. The result shows the same
+summary the counter already relies on (code, description, area, date lost and
+status) and can prefill the existing close panel, but never `contact_info`,
+`close_key`, private verification notes or storage notes. Loading, empty,
+no-match, not-found and error states are separate.
+No office selector is involved: the held-items query keeps its
+`holding_office_id` and `status = 'held'` filters.
 
 ## Announcement drafts (US-24)
 
