@@ -1832,6 +1832,15 @@ input[type='search']::-webkit-search-decoration {
   max-inline-size: 66ch;
 }
 
+/* Live remaining-characters count for a capped field (#202). */
+.field__counter {
+  display: inline-block;
+  margin-inline-start: var(--space-2);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .field__error {
   margin-block-start: var(--space-2);
   color: var(--error);

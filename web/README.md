@@ -215,7 +215,15 @@ Selecting a report copies its `image_url` into the photo preview and its
 `short_note` into the item title and private notes. The officer still records
 the category, storage location and any verification notes the desk needs. If the
 report photo is kept, the existing public URL is reused instead of uploading a
-second copy; choosing a new file replaces it normally.
+second copy; choosing a new file replaces it normally. A `short_note` longer
+than the notes cap (see below) is trimmed at a word boundary before it reaches
+the form.
+
+The private verification notes (`items.description`) are capped at 100
+characters: the textarea declares `maxLength={100}` and shows a live remaining
+count in its hint, `submitStaffCustody` refuses a longer note before it leaves
+the browser, and `submit_staff_custody` rejects more than 100 characters with
+`22023`. The `items_description_length` check backs that up for any other writer.
 
 Submitting calls `submit_staff_custody` with `p_found_report_id`. The RPC inserts
 the item and flips the report to `converted_at_intake` in one transaction. A

@@ -6,6 +6,14 @@
  * caption is only a starting point for the private verification notes.
  */
 
+/**
+ * Private verification notes cap (#202). The notes are items.description; the
+ * counter form, the self-report prefill and the submit_staff_custody RPC all
+ * share this limit so a note is never silently accepted at one layer and
+ * rejected at another.
+ */
+export const MAX_VERIFICATION_NOTES_LENGTH = 100;
+
 /** The photo to caption. A newly picked file wins over a reused report URL. */
 export function captionSource(photo) {
   if (photo?.file) return { file: photo.file };

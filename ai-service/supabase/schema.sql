@@ -652,6 +652,13 @@ create table if not exists public.items (
         )
     ),
 
+    -- #202: private verification notes (description) are capped at 100
+    -- characters, measured on the trimmed value. submit_staff_custody rejects
+    -- longer notes with 22023 first; this catches any other writer.
+    constraint items_description_length check (
+        char_length(btrim(description)) between 1 and 100
+    ),
+
     -- In-Person Counter Release Verification:
     -- Retains traceability without storing sensitive identity document images.
     releasing_office_id text references public.offices(id) on delete restrict,
@@ -3030,6 +3037,12 @@ begin
     end if;
     if p_description is null or btrim(p_description) = '' then
         raise exception 'A description is required.' using errcode = '22023';
+    end if;
+    -- #202: the private verification notes (items.description) are capped at
+    -- 100 characters. Measured on the trimmed value, matching the constraint.
+    if char_length(btrim(p_description)) > 100 then
+        raise exception 'Private verification notes cannot exceed 100 characters.'
+            using errcode = '22023';
     end if;
     if p_storage_location is null or btrim(p_storage_location) = '' then
         raise exception 'A storage location is required.' using errcode = '22023';

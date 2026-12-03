@@ -9,6 +9,7 @@ import {
 } from './aiService.js';
 import { combineEmbeddings } from './searchItems.js';
 import { uploadItemImage } from './storage.js';
+import { MAX_VERIFICATION_NOTES_LENGTH } from './captionSuggestion.js';
 
 /*
  * Staff custody intake.
@@ -124,6 +125,18 @@ export async function submitStaffCustody({
   const cleanStorage = storageLocation.trim();
   const cleanCaption = aiCaption?.trim() || null;
   const isCash = category === 'Cash';
+
+  // #202: items.description (private verification notes) is capped at 100
+  // characters. The form enforces it with maxLength and a counter, and the
+  // submit_staff_custody RPC rejects anything longer with 22023; this guard
+  // keeps a direct caller or a stale prefill from ever reaching the network
+  // with an oversized note.
+  if (cleanDescription.length > MAX_VERIFICATION_NOTES_LENGTH) {
+    throw new SearchError(
+      'description-too-long',
+      `Private verification notes cannot exceed ${MAX_VERIFICATION_NOTES_LENGTH} characters.`,
+    );
+  }
 
   // Storage location and the staff-only description are deliberately left out:
   // where a shelf is says nothing about what the item is, and the description

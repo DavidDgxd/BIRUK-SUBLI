@@ -101,7 +101,21 @@ describe('intakePrefillFromReport', () => {
 
     expect(prefill.title.length).toBeLessThanOrEqual(120);
     expect(prefill.title.endsWith('…')).toBe(true);
-    expect(prefill.description.length).toBeGreaterThan(120);
+  });
+
+  it('caps the notes prefill at the 100-character verification limit (#202)', () => {
+    const longNote = 'word '.repeat(60).trim(); // 299 characters
+    const prefill = intakePrefillFromReport({ short_note: longNote });
+
+    expect(prefill.description.length).toBeLessThanOrEqual(100);
+    // Cut at a word boundary, so no partial word is left behind.
+    expect(prefill.description.endsWith('word')).toBe(true);
+    expect(longNote.startsWith(prefill.description)).toBe(true);
+  });
+
+  it('leaves a note of exactly 100 characters unchanged (#202)', () => {
+    const note = 'a'.repeat(100);
+    expect(intakePrefillFromReport({ short_note: note }).description).toBe(note);
   });
 
   it('is a FoundReportsError when the data layer fails', () => {
