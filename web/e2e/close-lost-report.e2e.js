@@ -78,6 +78,30 @@ test.describe('lost report submission receipt', () => {
     expect(clipboard).toContain('/close-report?ref=LR-0100&key=secret-close-key');
   });
 
+  test('offers a single Home action and returns to the landing page', async ({
+    page,
+  }) => {
+    await mockRpc(page, 'submit_lost_report', () =>
+      ok([{ ref_code: 'LR-0100', close_key: 'secret-close-key' }]),
+    );
+
+    await openRoute(page, '/report/lost');
+    await page.getByLabel('What did you lose?').fill('Blue backpack');
+    await page.getByLabel('Where do you think you lost it?').fill('Session Road');
+    await page.locator('form [type=submit]').click();
+
+    const actions = page.locator('.receipt-actions');
+    await expect(actions.getByRole('link')).toHaveCount(1);
+    await expect(actions.getByRole('button')).toHaveCount(0);
+
+    await actions.getByRole('link', { name: 'Home' }).click();
+
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole('heading', { name: 'Find what you lost.' }),
+    ).toBeVisible();
+  });
+
   test('selects the link when the clipboard is blocked', async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'clipboard', {

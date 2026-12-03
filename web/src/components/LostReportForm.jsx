@@ -173,18 +173,6 @@ export default function LostReportForm({ onReceiptChange }) {
     }
   }
 
-  function startAnother() {
-    setDescription('');
-    setAreaRoute('');
-    setDateLost(todayIso());
-    setContactInfo('');
-    setPhoto(null);
-    setReceipt(null);
-    setCopyState('idle');
-    setError('');
-    setStatus('idle');
-  }
-
   if (status === 'done' && receipt) {
     const closeLink = buildCloseLink({
       refCode: receipt.refCode,
@@ -274,13 +262,9 @@ export default function LostReportForm({ onReceiptChange }) {
         </p>
         <div className="state__actions receipt-actions">
           <Link className="btn btn--primary" to="/">
-            <Icon name="search" />
-            Search held items
+            <Icon name="home" />
+            Home
           </Link>
-          <button type="button" className="btn btn--quiet" onClick={startAnother}>
-            <Icon name="add" />
-            Report another item
-          </button>
         </div>
       </section>
     );
