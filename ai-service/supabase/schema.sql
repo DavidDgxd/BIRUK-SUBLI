@@ -775,6 +775,7 @@ create table if not exists public.lost_reports (
     image_url text,                                    -- Optional citizen-provided photo
     area_route text not null,                          -- General area where item went missing
     date_lost date not null,
+    time_lost time,                                    -- Issue #188: optional time of day
     contact_info text,                                 -- Staff-visible contact for notification
     embedding vector(512) not null,                    -- Pre-calculated vector for background matching
     -- Issue #151: per-modality reverse-match vectors, mirroring items. Text is
@@ -2603,7 +2604,8 @@ create or replace function public.submit_lost_report(
     p_image_url       text default null,
     p_embedding       vector(512) default null,
     p_text_embedding  vector(384) default null,
-    p_image_embedding vector(512) default null
+    p_image_embedding vector(512) default null,
+    p_time_lost       time default null
 )
 returns table (ref_code text)
 language plpgsql
@@ -2630,12 +2632,13 @@ begin
     end if;
 
     insert into public.lost_reports
-        (description, area_route, date_lost, contact_info, image_url,
+        (description, area_route, date_lost, time_lost, contact_info, image_url,
          embedding, text_embedding, image_embedding)
     values
         (btrim(p_description),
          btrim(p_area_route),
          p_date_lost,
+         p_time_lost,
          nullif(btrim(coalesce(p_contact_info, '')), ''),
          nullif(btrim(coalesce(p_image_url, '')), ''),
          p_embedding,
@@ -2648,10 +2651,10 @@ end;
 $$;
 
 revoke all on function public.submit_lost_report(
-    text, text, date, text, text, vector, vector, vector
+    text, text, date, text, text, vector, vector, vector, time
 ) from public;
 grant execute on function public.submit_lost_report(
-    text, text, date, text, text, vector, vector, vector
+    text, text, date, text, text, vector, vector, vector, time
 ) to anon, authenticated;
 
 
@@ -2668,6 +2671,7 @@ returns table (
     description text,
     area_route  text,
     date_lost   date,
+    time_lost   time,
     status      text
 )
 language plpgsql
@@ -2700,6 +2704,7 @@ begin
                lr.description,
                lr.area_route,
                lr.date_lost,
+               lr.time_lost,
                lr.status
         from public.lost_reports lr
         where lr.ref_code = v_ref_code;

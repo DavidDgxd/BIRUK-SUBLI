@@ -6,7 +6,8 @@ const REPORT_ROUTES = [
     labels: [
       'What did you lose?',
       'Where do you think you lost it?',
-      'When did you lose it?',
+      'Date lost',
+      'Time lost',
       'Contact information',
       'Photo',
     ],
@@ -64,8 +65,18 @@ for (const { path, labels } of REPORT_ROUTES) {
         );
       expect(rendered).toEqual(labels);
 
+      // The date is required. On the lost form the optional time lost sits
+      // beside it (issue #188) and is never required.
       for (const label of labels.slice(0, 3)) {
         await expect(page.getByLabel(label)).toHaveAttribute('required', '');
+      }
+      if (labels.includes('Time lost')) {
+        const timeLost = page.getByLabel('Time lost');
+        await expect(timeLost).toHaveAttribute('type', 'time');
+        await expect(timeLost).not.toHaveAttribute('required');
+        await expect(timeLost).not.toHaveAttribute('max');
+      } else {
+        await expect(page.getByLabel('Time lost')).toHaveCount(0);
       }
       await expect(page.getByLabel('Contact information')).not.toHaveAttribute(
         'required',

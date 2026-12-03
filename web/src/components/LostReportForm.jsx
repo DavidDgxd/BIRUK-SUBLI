@@ -40,6 +40,7 @@ export default function LostReportForm({ onReceiptChange }) {
   const [description, setDescription] = useState('');
   const [areaRoute, setAreaRoute] = useState('');
   const [dateLost, setDateLost] = useState(todayIso);
+  const [timeLost, setTimeLost] = useState('');
   const [contactInfo, setContactInfo] = useState('');
   const [photo, setPhoto] = useState(null); // { file, url }
   const [error, setError] = useState('');
@@ -58,6 +59,8 @@ export default function LostReportForm({ onReceiptChange }) {
   const areaId = useId();
   const areaHintId = useId();
   const dateId = useId();
+  const timeId = useId();
+  const timeHintId = useId();
   const contactId = useId();
   const contactHintId = useId();
   const photoId = useId();
@@ -139,6 +142,7 @@ export default function LostReportForm({ onReceiptChange }) {
         description: trimmedDescription,
         areaRoute: trimmedArea,
         dateLost,
+        timeLost,
         contactInfo,
         photo: photo?.file ?? null,
         signal: controller.signal,
@@ -270,25 +274,42 @@ export default function LostReportForm({ onReceiptChange }) {
         </p>
       </div>
 
-      <div className="field">
-        <FieldLabel htmlFor={dateId} required>
-          When did you lose it?
-        </FieldLabel>
-        <input
-          id={dateId}
-          ref={dateLostRef}
-          className="field__control"
-          type="date"
-          max={todayIso()}
-          required
-          value={dateLost}
-          aria-invalid={error && !dateLost ? 'true' : undefined}
-          aria-describedby={error ? errorId : undefined}
-          onChange={(event) => {
-            setDateLost(event.target.value);
-            if (error) setError('');
-          }}
-        />
+      <div className="field-row">
+        <div className="field">
+          <FieldLabel htmlFor={dateId} required>
+            Date lost
+          </FieldLabel>
+          <input
+            id={dateId}
+            ref={dateLostRef}
+            className="field__control"
+            type="date"
+            max={todayIso()}
+            required
+            value={dateLost}
+            aria-invalid={error && !dateLost ? 'true' : undefined}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => {
+              setDateLost(event.target.value);
+              if (error) setError('');
+            }}
+          />
+        </div>
+
+        <div className="field">
+          <FieldLabel htmlFor={timeId}>Time lost</FieldLabel>
+          <input
+            id={timeId}
+            className="field__control"
+            type="time"
+            value={timeLost}
+            aria-describedby={timeHintId}
+            onChange={(event) => setTimeLost(event.target.value)}
+          />
+          <p className="field__hint" id={timeHintId}>
+            Roughly when? Leave it blank if you are not sure.
+          </p>
+        </div>
       </div>
 
       <div className="field">
