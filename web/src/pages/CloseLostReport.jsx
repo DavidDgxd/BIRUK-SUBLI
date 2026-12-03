@@ -190,8 +190,9 @@ export default function CloseLostReport() {
                   }}
                 />
                 <p className="field__hint" id={keyHintId}>
-                  This is the long key in the private link from your receipt.
-                  Opening this page does not close anything until you confirm.
+                  This is the long key in the private close link you saved on
+                  the confirmation screen. Opening this page does not close
+                  anything until you confirm.
                 </p>
               </div>
 
