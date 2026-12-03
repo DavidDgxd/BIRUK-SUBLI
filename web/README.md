@@ -284,7 +284,19 @@ records the category and storage location, and edits the private verification
 notes as needed. The date received defaults to today and is only changed when the
 item was handed in on an earlier day. If the report photo is kept, the existing public
 URL is reused instead of uploading a second copy; choosing a new file replaces it
-normally.
+normally. A `short_note` longer than the notes cap (see below) is trimmed at a
+word boundary before it reaches the form.
+
+The private verification notes (`items.description`) are capped at 100
+characters: the textarea declares `maxLength={100}` and shows a live remaining
+count in its hint, `submitStaffCustody` refuses a longer note before it leaves
+the browser, and `submit_staff_custody` rejects more than 100 characters with
+`22023`. The `items_description_length` check backs that up for any other writer.
+
+The check ships `NOT VALID` so existing long rows do not block deployment and
+are never rewritten silently. The issue 202 migration header documents the
+one-off audit query and the `validate constraint` step to run after staff have
+reviewed and shortened those notes by hand.
 
 Submitting calls `submit_staff_custody` with `p_found_report_id`. The RPC inserts
 the item and flips the report to `converted_at_intake` in one transaction. A

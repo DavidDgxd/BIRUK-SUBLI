@@ -1,4 +1,8 @@
 import { supabase } from './supabase.js';
+import {
+  MAX_VERIFICATION_NOTES_LENGTH,
+  truncateAtWordBoundary,
+} from './captionSuggestion.js';
 
 /** code: 'db' */
 export class FoundReportsError extends Error {
@@ -63,13 +67,16 @@ export async function listPendingFoundReports({
  * A self-report has one short note rather than separate public/private copy, so
  * the note seeds both the public title (trimmed to fit) and the private
  * verification notes. The officer reviews and edits both before confirming.
+ *
+ * The notes seed is capped at MAX_VERIFICATION_NOTES_LENGTH (issue 202) so a note
+ * longer than the intake limit never arrives in the textarea over the cap.
  */
 export function intakePrefillFromReport(report) {
   const note = String(report?.short_note ?? '').trim();
 
   return {
     title: titleFromNote(note),
-    description: note,
+    description: truncateAtWordBoundary(note, MAX_VERIFICATION_NOTES_LENGTH),
     finderContact: String(report?.finder_contact ?? '').trim(),
     photoUrl: report?.image_url ?? '',
     refCode: report?.ref_code ?? '',

@@ -40,6 +40,10 @@ def body(sql, name):
 
 
 MIGRATION = read(MIGRATIONS / MIGRATION_FILE)
+NOTES_CAP_FILE = sorted(
+    MIGRATIONS.glob("*_issue202_cap_private_verification_notes.sql")
+)[0].name
+NOTES_CAP = read(MIGRATIONS / NOTES_CAP_FILE)
 SCHEMA = read(SCHEMA_SQL)
 SHIPPED = (MIGRATION, SCHEMA)
 INTAKE = "submit_staff_custody"
@@ -180,11 +184,14 @@ class IntakeRpc(unittest.TestCase):
 
 class SchemaMirror(unittest.TestCase):
     def test_the_intake_rpc_matches_the_migration(self):
+        # The issue 202 notes-cap migration runs last and folds the
+        # 100-character guard into the terms/handler-name signature, so it is
+        # the definition a fresh apply ships.
         for part in (header, body):
             self.assertEqual(
-                part(MIGRATION, INTAKE),
+                part(NOTES_CAP, INTAKE),
                 part(SCHEMA, INTAKE),
-                f"{INTAKE} drifted between the migration and schema.sql",
+                f"{INTAKE} drifted between the migrations and schema.sql",
             )
 
 

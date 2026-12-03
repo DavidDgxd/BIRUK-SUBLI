@@ -393,6 +393,62 @@ describe('submitStaffCustody submit result', () => {
   });
 });
 
+describe('issue 202 private verification notes length', () => {
+  beforeEach(() => {
+    rpc.mockReset();
+    uploadItemImage.mockReset();
+    embedText.mockReset();
+    embedItemText.mockReset();
+    embedImageOrNull.mockReset();
+    embedImageFromUrlOrNull.mockReset();
+    combineEmbeddings.mockReset();
+
+    rpc.mockReturnValue(resolvedRpc());
+    uploadItemImage.mockResolvedValue('https://example.test/photo.webp');
+    embedText.mockResolvedValue({ embedding: [1, 0] });
+    embedItemText.mockResolvedValue({ embedding: [2, 0] });
+    embedImageOrNull.mockResolvedValue(null);
+    combineEmbeddings.mockImplementation((vectors) => vectors[0]);
+  });
+
+  it('accepts exactly 100 characters', async () => {
+    const note = 'a'.repeat(100);
+
+    await submitStaffCustody({ ...CUSTODY, description: note });
+
+    expect(rpc).toHaveBeenCalledWith(
+      'submit_staff_custody',
+      expect.objectContaining({ p_description: note }),
+    );
+  });
+
+  it('rejects 101 characters before the RPC is called', async () => {
+    // [REQ-202] Invalid: a direct caller cannot slip an oversized note past the
+    // form; the submit is refused locally and never reaches the database.
+    await expect(
+      submitStaffCustody({ ...CUSTODY, description: 'a'.repeat(101) }),
+    ).rejects.toMatchObject({
+      name: 'SearchError',
+      code: 'description-too-long',
+    });
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(embedText).not.toHaveBeenCalled();
+    expect(uploadItemImage).not.toHaveBeenCalled();
+  });
+
+  it('measures the cap on the trimmed note', async () => {
+    const note = `   ${'a'.repeat(100)}   `;
+
+    await submitStaffCustody({ ...CUSTODY, description: note });
+
+    expect(rpc).toHaveBeenCalledWith(
+      'submit_staff_custody',
+      expect.objectContaining({ p_description: 'a'.repeat(100) }),
+    );
+  });
+});
+
 describe('US-27 cash finder details', () => {
   beforeEach(() => {
     rpc.mockReset();

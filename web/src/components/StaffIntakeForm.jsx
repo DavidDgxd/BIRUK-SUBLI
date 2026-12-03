@@ -8,6 +8,7 @@ import {
   captionForSubmission,
   captionOutcomeFor,
   captionSource,
+  MAX_VERIFICATION_NOTES_LENGTH,
   shouldApplyCaption,
   truncateAtWordBoundary,
 } from '../lib/captionSuggestion.js';
@@ -25,7 +26,9 @@ const ACCEPTED_TYPES = ACCEPTED_IMAGE_TYPES;
 const MAX_PHOTO_BYTES = MAX_SOURCE_BYTES;
 const MAX_TITLE_LENGTH = 120;
 const MAX_SHORT_LENGTH = 120;
-const MAX_DESCRIPTION_LENGTH = 1000;
+// issue 202: the private verification notes (items.description) are capped at 100
+// characters here, in the prefill and by the submit_staff_custody RPC.
+const MAX_DESCRIPTION_LENGTH = MAX_VERIFICATION_NOTES_LENGTH;
 
 /*
  * 'Cash' is special: it is the one category with a statutory retention rule
@@ -379,6 +382,13 @@ export default function StaffIntakeForm({
     }
     if (!trimmedDescription) {
       setError('Enter the private verification notes.');
+      descriptionRef.current?.focus();
+      return;
+    }
+    if (trimmedDescription.length > MAX_DESCRIPTION_LENGTH) {
+      setError(
+        `Private verification notes must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`,
+      );
       descriptionRef.current?.focus();
       return;
     }
@@ -988,7 +998,11 @@ export default function StaffIntakeForm({
         />
         <p className="field__hint" id={descriptionHintId}>
           Staff-only. Serial numbers, marks, contents and condition, so staff
-          can check what a claimant says against the item.
+          can check what a claimant says against the item. Keep it to{' '}
+          {MAX_DESCRIPTION_LENGTH} characters or fewer.{' '}
+          <span className="field__counter">
+            {MAX_DESCRIPTION_LENGTH - description.length} characters remaining
+          </span>
         </p>
       </div>
 
