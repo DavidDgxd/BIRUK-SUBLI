@@ -28,7 +28,7 @@ test('cash intake requires finder details and shows the six-month reward date', 
   );
 
   await openRoute(page, '/staff/intake');
-  await page.getByLabel('Item title').fill('Brown envelope');
+  await page.getByLabel('Item Name').fill('Brown envelope');
   await page.getByLabel('Category').selectOption('Cash');
   await page.getByLabel('Storage location').fill('Locker 1, Bin A');
   await page

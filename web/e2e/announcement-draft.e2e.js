@@ -47,7 +47,7 @@ test('drafts, edits and copies a public announcement without private notes', asy
     page.getByText('Suggested description from the photo'),
   ).toBeVisible();
 
-  await page.getByLabel('Item title').fill('Brown leather wallet');
+  await page.getByLabel('Item Name').fill('Brown leather wallet');
   await page.getByLabel('Category').selectOption('Bags & Wallets');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
   await page
@@ -148,7 +148,7 @@ test('copies the photo separately as a PNG for Facebook', async ({ page }) => {
   await expect(
     page.getByText('Suggested description from the photo'),
   ).toBeVisible();
-  await page.getByLabel('Item title').fill('Brown leather wallet');
+  await page.getByLabel('Item Name').fill('Brown leather wallet');
   await page.getByLabel('Category').selectOption('Bags & Wallets');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
   await page.getByRole('button', { name: 'Take into custody' }).click();
@@ -202,7 +202,7 @@ test('posts Documents / IDs without the photo, title or caption (#106)', async (
     page.getByText('Suggested description from the photo'),
   ).toBeVisible();
   const intakeCaptions = captioned.length;
-  await page.getByLabel('Item title').fill('Juan Dela Cruz UB ID');
+  await page.getByLabel('Item Name').fill('Juan Dela Cruz UB ID');
   await page.getByLabel('Category').selectOption('Documents / IDs');
   await page.getByLabel('Storage location').fill('Locker 3, Bin C');
   await page.getByRole('button', { name: 'Take into custody' }).click();

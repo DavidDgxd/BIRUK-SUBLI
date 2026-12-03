@@ -75,7 +75,7 @@ async function completeIntake(page) {
     mimeType: 'image/png',
     buffer: PNG_1PX,
   });
-  await page.getByLabel('Item title').fill('Black folding umbrella');
+  await page.getByLabel('Item Name').fill('Black folding umbrella');
   await page.getByLabel('Category').selectOption('General');
   await page.getByLabel('Storage location').fill('Locker 3, Bin A');
   await page.getByRole('button', { name: 'Take into custody' }).click();

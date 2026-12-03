@@ -7,32 +7,45 @@ const PNG_1PX = Buffer.from(
 
 test.use({ signedInAs: 'office' });
 
-test('places the photo upload directly above the private verification notes', async ({
+test('places the photo upload first, directly above Item Name', async ({
   page,
 }) => {
   await openRoute(page, '/staff/intake');
 
   const photoField = page.locator('form input[type=file]');
-  const notes = page.getByLabel('Private verification notes');
+  const itemName = page.getByLabel('Item Name');
 
   await expect(photoField).toBeAttached();
-  await expect(notes).toBeVisible();
+  await expect(itemName).toBeVisible();
 
-  const photoPrecedesNotes = await page.evaluate(() => {
-    const photo = document.querySelector('form input[type=file]');
-    const notes = document.querySelector('form textarea');
-    return Boolean(
-      photo.compareDocumentPosition(notes) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+  const photoFieldHandle = await photoField.elementHandle();
+  const itemNameHandle = await itemName.elementHandle();
+
+  const photoPrecedesItemName = await page.evaluate(
+    ([photo, name]) =>
+      Boolean(
+        photo.compareDocumentPosition(name) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    [photoFieldHandle, itemNameHandle],
+  );
+  expect(photoPrecedesItemName).toBe(true);
+
+  const firstControlIsPhotoUpload = await page.evaluate(() => {
+    const form = document.querySelector('form');
+    const controls = Array.from(
+      form.querySelectorAll('button, input, select, textarea, a[href]'),
+    ).filter((control) => control.tabIndex >= 0 && !control.disabled);
+    const first = controls[0];
+    return Boolean(first && first.textContent?.includes('Add photo'));
   });
-  expect(photoPrecedesNotes).toBe(true);
+  expect(firstControlIsPhotoUpload).toBe(true);
 
   const photoBox = await page
     .getByRole('button', { name: /Add photo/ })
     .boundingBox();
-  const notesBox = await notes.boundingBox();
-  expect(photoBox.y).toBeLessThan(notesBox.y);
+  const itemNameBox = await itemName.boundingBox();
+  expect(photoBox.y).toBeLessThan(itemNameBox.y);
 });
 
 test('suggests a description from a newly logged photo and lets staff edit it', async ({
