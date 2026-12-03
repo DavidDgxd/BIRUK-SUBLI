@@ -14,7 +14,7 @@ import {
 } from '../lib/announcementDraft.js';
 
 const CAPTION_WARNING =
-  'We could not read the photo. The draft uses the item title only — add any public details you want to include.';
+  'We could not read the photo. The draft uses the Item Name only — add any public details you want to include.';
 
 /* Facebook only accepts PNG from a paste, so the preview photo is re-encoded
  * once up front instead of at click time. */

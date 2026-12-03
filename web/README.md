@@ -212,7 +212,7 @@ PII). The queue is intentionally not scoped to one office — the finder can han
 the item in at any participating counter.
 
 Selecting a report copies its `image_url` into the photo preview and its
-`short_note` into the item title and private notes. The officer still records
+`short_note` into the Item Name and private notes. The officer still records
 the category, storage location and any verification notes the desk needs. If the
 report photo is kept, the existing public URL is reused instead of uploading a
 second copy; choosing a new file replaces it normally.
