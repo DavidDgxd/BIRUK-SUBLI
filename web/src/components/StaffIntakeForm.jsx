@@ -680,8 +680,76 @@ export default function StaffIntakeForm({
       )}
 
       <div className="field">
+        <span className="field__label">Photo</span>
+        <input
+          ref={fileInputRef}
+          className="visually-hidden"
+          type="file"
+          accept={ACCEPTED_TYPES.join(',')}
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={handleFileChange}
+        />
+        <button
+          type="button"
+          ref={uploadButtonRef}
+          className="btn"
+          onClick={() => fileInputRef.current?.click()}
+          aria-describedby={photoId}
+        >
+          <Icon name="photo_camera" />
+          <span className="btn__label">
+            <span>{photo ? 'Change photo' : 'Add photo'}</span>
+            <small>(JPG, PNG or WebP, up to 8 MB)</small>
+          </span>
+        </button>
+        <p className="field__hint" id={photoId}>
+          Stored so people can recognise the item. Avoid photographing people or
+          personal details.
+        </p>
+        <p className="photo-tip">
+          <Icon name="lightbulb" />
+          <span>
+            Photograph the whole item, not ID cards, serial stickers or
+            passcode screens.
+          </span>
+        </p>
+      </div>
+
+      {photo && (
+        <div className="photo-chip">
+          <img
+            className="photo-chip__img"
+            src={photo.url}
+            alt="Preview of the photo you selected"
+            width="48"
+            height="48"
+            decoding="async"
+          />
+          <p className="photo-chip__name">
+            <span className="photo-chip__file">
+              {photo.file?.name ?? photo.label ?? 'Selected photo'}
+            </span>
+            <small>
+              {photo.file
+                ? 'Stored with the custody record'
+                : 'Copied from the self-report'}
+            </small>
+          </p>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setPhoto(null)}
+            aria-label="Remove photo"
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+
+      <div className="field">
         <label className="field__label" htmlFor={titleId}>
-          Item title
+          Item Name
         </label>
         <input
           id={titleId}
@@ -971,74 +1039,6 @@ export default function StaffIntakeForm({
             )}
           </div>
         </>
-      )}
-
-      <div className="field">
-        <span className="field__label">Photo</span>
-        <input
-          ref={fileInputRef}
-          className="visually-hidden"
-          type="file"
-          accept={ACCEPTED_TYPES.join(',')}
-          tabIndex={-1}
-          aria-hidden="true"
-          onChange={handleFileChange}
-        />
-        <button
-          type="button"
-          ref={uploadButtonRef}
-          className="btn"
-          onClick={() => fileInputRef.current?.click()}
-          aria-describedby={photoId}
-        >
-          <Icon name="photo_camera" />
-          <span className="btn__label">
-            <span>{photo ? 'Change photo' : 'Add photo'}</span>
-            <small>(JPG, PNG or WebP, up to 8 MB)</small>
-          </span>
-        </button>
-        <p className="field__hint" id={photoId}>
-          Stored so people can recognise the item. Avoid photographing people or
-          personal details.
-        </p>
-        <p className="photo-tip">
-          <Icon name="lightbulb" />
-          <span>
-            Photograph the whole item, not ID cards, serial stickers or
-            passcode screens.
-          </span>
-        </p>
-      </div>
-
-      {photo && (
-        <div className="photo-chip">
-          <img
-            className="photo-chip__img"
-            src={photo.url}
-            alt="Preview of the photo you selected"
-            width="48"
-            height="48"
-            decoding="async"
-          />
-          <p className="photo-chip__name">
-            <span className="photo-chip__file">
-              {photo.file?.name ?? photo.label ?? 'Selected photo'}
-            </span>
-            <small>
-              {photo.file
-                ? 'Stored with the custody record'
-                : 'Copied from the self-report'}
-            </small>
-          </p>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setPhoto(null)}
-            aria-label="Remove photo"
-          >
-            <Icon name="close" />
-          </button>
-        </div>
       )}
 
       <div aria-live="polite">

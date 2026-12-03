@@ -102,7 +102,7 @@ test.describe('staff intake prefill (US-10)', () => {
     await expect(
       page.getByText('Pre-filled from self-report FR-0101'),
     ).toBeVisible();
-    await expect(page.getByLabel('Item title')).toHaveValue(REPORT.short_note);
+    await expect(page.getByLabel('Item Name')).toHaveValue(REPORT.short_note);
     await expect(page.getByLabel('Private verification notes')).toHaveValue(
       REPORT.short_note,
     );
@@ -164,7 +164,7 @@ test.describe('staff intake prefill (US-10)', () => {
 
     await page.getByRole('button', { name: /FR-0101/ }).click();
 
-    await expect(page.getByLabel('Item title')).toHaveValue(REPORT.short_note);
+    await expect(page.getByLabel('Item Name')).toHaveValue(REPORT.short_note);
     await expect(page.getByLabel('Category')).toHaveValue('Electronics');
     await expect(page.getByLabel('Storage location')).toHaveValue('Locker 9');
     await expect(page.getByLabel('Date received')).toHaveValue('2026-09-29');

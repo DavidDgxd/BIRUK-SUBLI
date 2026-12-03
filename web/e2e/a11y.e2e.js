@@ -134,7 +134,7 @@ test.describe('a11y /staff/intake receipt with lost-report flags', () => {
         mimeType: 'image/png',
         buffer: PNG_1PX,
       });
-      await page.getByLabel('Item title').fill('Black folding umbrella');
+      await page.getByLabel('Item Name').fill('Black folding umbrella');
       await page.getByLabel('Category').selectOption('General');
       await page.getByLabel('Storage location').fill('Locker 3, Bin A');
       await page.getByRole('button', { name: 'Take into custody' }).click();
@@ -191,7 +191,7 @@ test.describe('a11y /staff/intake receipt for Documents / IDs', () => {
         mimeType: 'image/png',
         buffer: PNG_1PX,
       });
-      await page.getByLabel('Item title').fill('Juan Dela Cruz UB ID');
+      await page.getByLabel('Item Name').fill('Juan Dela Cruz UB ID');
       await page.getByLabel('Category').selectOption('Documents / IDs');
       await page.getByLabel('Storage location').fill('Locker 3, Bin C');
       await page.getByRole('button', { name: 'Take into custody' }).click();
