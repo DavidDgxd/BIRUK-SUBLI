@@ -7,6 +7,34 @@ const PNG_1PX = Buffer.from(
 
 test.use({ signedInAs: 'office' });
 
+test('places the photo upload directly above the private verification notes', async ({
+  page,
+}) => {
+  await openRoute(page, '/staff/intake');
+
+  const photoField = page.locator('form input[type=file]');
+  const notes = page.getByLabel('Private verification notes');
+
+  await expect(photoField).toBeAttached();
+  await expect(notes).toBeVisible();
+
+  const photoPrecedesNotes = await page.evaluate(() => {
+    const photo = document.querySelector('form input[type=file]');
+    const notes = document.querySelector('form textarea');
+    return Boolean(
+      photo.compareDocumentPosition(notes) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+  expect(photoPrecedesNotes).toBe(true);
+
+  const photoBox = await page
+    .getByRole('button', { name: /Add photo/ })
+    .boundingBox();
+  const notesBox = await notes.boundingBox();
+  expect(photoBox.y).toBeLessThan(notesBox.y);
+});
+
 test('suggests a description from a newly logged photo and lets staff edit it', async ({
   page,
 }) => {
