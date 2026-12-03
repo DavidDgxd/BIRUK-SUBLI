@@ -113,7 +113,10 @@ export async function capturePrunes(page, { status = 200, body = 0 } = {}) {
   return requests;
 }
 
-/** Applies the filter payload the page sends, then answers newest first. */
+/**
+ * Applies the filter payload the page sends, then answers one page of the
+ * newest-first result. Like the RPC, every row carries total_count.
+ */
 export async function mockHistory(
   page,
   { rows = HISTORY, failFirst = false } = {},
@@ -155,7 +158,13 @@ export async function mockHistory(
         (row) => Date.parse(row.occurred_at) <= Date.parse(body.p_date_to),
       );
     }
-    return json(route, visible.slice(0, body.p_limit ?? 100));
+    const totalCount = visible.length;
+    const offset = Math.max(0, Number(body.p_offset) || 0);
+    const limit = Math.max(1, Number(body.p_limit) || 10);
+    const pageRows = visible
+      .slice(offset, offset + limit)
+      .map((row) => ({ ...row, total_count: totalCount }));
+    return json(route, pageRows);
   });
 
   return {

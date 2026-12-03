@@ -6,11 +6,15 @@ vi.mock('./supabase.js', () => ({ supabase: { rpc } }));
 
 import {
   buildLoginHistoryCsv,
+  clampLoginHistoryPage,
   coarseFailureReason,
   describeDevice,
   fetchLoginHistory,
   LoginHistoryError,
   loginHistoryCsvFilename,
+  loginHistoryOffset,
+  LOGIN_HISTORY_PAGE_SIZE,
+  LOGIN_HISTORY_RETENTION_DAYS,
   formatManilaTime,
   manilaCalendarDay,
   manilaDateBoundary,
@@ -217,6 +221,37 @@ describe('recordLoginAttempt', () => {
   });
 });
 
+describe('login history paging', () => {
+  it('keeps one page at ten rows and a fixed 30-day window', () => {
+    expect(LOGIN_HISTORY_PAGE_SIZE).toBe(10);
+    expect(LOGIN_HISTORY_RETENTION_DAYS).toBe(30);
+  });
+
+  it('turns a one-based page into a zero-based offset', () => {
+    expect(loginHistoryOffset(1)).toBe(0);
+    expect(loginHistoryOffset(2)).toBe(10);
+    expect(loginHistoryOffset(3)).toBe(20);
+    expect(loginHistoryOffset(0)).toBe(0);
+    expect(loginHistoryOffset(-4)).toBe(0);
+    expect(loginHistoryOffset(2, 25)).toBe(25);
+  });
+
+  it('clamps to the last page that still has rows', () => {
+    expect(clampLoginHistoryPage(1, 24)).toBe(1);
+    expect(clampLoginHistoryPage(2, 24)).toBe(2);
+    expect(clampLoginHistoryPage(9, 24)).toBe(3);
+    expect(clampLoginHistoryPage(3, 20)).toBe(2);
+  });
+
+  it('handles zero rows and bad input without NaN or division by zero', () => {
+    expect(clampLoginHistoryPage(1, 0)).toBe(1);
+    expect(clampLoginHistoryPage(4, 0)).toBe(1);
+    expect(clampLoginHistoryPage(1, undefined)).toBe(1);
+    expect(clampLoginHistoryPage(1, 'not a number')).toBe(1);
+    expect(loginHistoryOffset(1, 0)).toBe(0);
+  });
+});
+
 describe('fetchLoginHistory', () => {
   const row = {
     id: '11111111-1111-1111-1111-111111111111',
@@ -227,13 +262,14 @@ describe('fetchLoginHistory', () => {
     status: 'success',
     failure_reason: null,
     device_info: 'Chrome on Windows',
+    total_count: 24,
   };
 
   beforeEach(() => {
     rpc.mockReset();
   });
 
-  it('sends every filter to the admin RPC', async () => {
+  it('sends every filter and the first page to the admin RPC', async () => {
     rpc.mockReturnValue(resolved({ data: [row] }));
 
     await fetchLoginHistory({
@@ -242,7 +278,7 @@ describe('fetchLoginHistory', () => {
       status: 'failed',
       dateFrom: '2026-11-01',
       dateTo: '2026-11-30',
-      limit: 25,
+      page: 1,
     });
 
     expect(rpc).toHaveBeenCalledWith('admin_list_login_history', {
@@ -251,8 +287,27 @@ describe('fetchLoginHistory', () => {
       p_status: 'failed',
       p_date_from: '2026-10-31T16:00:00.000Z',
       p_date_to: '2026-11-30T15:59:59.999Z',
-      p_limit: 25,
+      p_limit: 10,
+      p_offset: 0,
       p_role: null,
+    });
+  });
+
+  it('returns the rows and the total carried by the window count', async () => {
+    rpc.mockReturnValue(resolved({ data: [row] }));
+
+    const result = await fetchLoginHistory();
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.totalCount).toBe(24);
+  });
+
+  it('returns an empty page with a zero total instead of NaN', async () => {
+    rpc.mockReturnValue(resolved({ data: [] }));
+
+    await expect(fetchLoginHistory()).resolves.toEqual({
+      rows: [],
+      totalCount: 0,
     });
   });
 
@@ -277,25 +332,29 @@ describe('fetchLoginHistory', () => {
       p_status: null,
       p_date_from: null,
       p_date_to: null,
-      p_limit: 100,
+      p_limit: 10,
+      p_offset: 0,
       p_role: null,
     });
   });
 
-  it('clamps an out-of-range limit', async () => {
+  it('computes the offset from the page and clamps the page size', async () => {
     rpc.mockReturnValue(resolved({ data: [] }));
 
-    await fetchLoginHistory({ limit: 9000 });
-    expect(rpc.mock.calls[0][1].p_limit).toBe(500);
+    await fetchLoginHistory({ page: 2 });
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_limit: 10, p_offset: 10 });
 
-    await fetchLoginHistory({ limit: -4 });
-    expect(rpc.mock.calls[1][1].p_limit).toBe(1);
+    await fetchLoginHistory({ page: 3, pageSize: 25 });
+    expect(rpc.mock.calls[1][1]).toMatchObject({ p_limit: 25, p_offset: 50 });
+
+    await fetchLoginHistory({ page: 0 });
+    expect(rpc.mock.calls[2][1]).toMatchObject({ p_limit: 10, p_offset: 0 });
   });
 
   it('maps a row onto display labels', async () => {
     rpc.mockReturnValue(resolved({ data: [row] }));
 
-    const [mapped] = await fetchLoginHistory();
+    const { rows: [mapped] } = await fetchLoginHistory();
 
     expect(mapped).toMatchObject({
       id: row.id,
@@ -324,7 +383,7 @@ describe('fetchLoginHistory', () => {
       }),
     );
 
-    const [mapped] = await fetchLoginHistory();
+    const { rows: [mapped] } = await fetchLoginHistory();
 
     expect(mapped.roleLabel).toBe('Unknown');
     expect(mapped.statusLabel).toBe('Failed');
@@ -416,18 +475,19 @@ describe('CSV export', () => {
 describe('pruneLoginHistory', () => {
   beforeEach(() => rpc.mockReset());
 
-  it('sends the retention window and returns the deleted count', async () => {
+  it('prunes the fixed window and returns the deleted count', async () => {
     rpc.mockReturnValue(resolved({ data: 12 }));
-    await expect(pruneLoginHistory({ retainDays: 30 })).resolves.toBe(12);
-    expect(rpc).toHaveBeenCalledWith('admin_prune_login_history', {
-      p_retain_days: 30,
-    });
+    await expect(pruneLoginHistory()).resolves.toBe(12);
+    expect(rpc).toHaveBeenCalledWith('admin_prune_login_history');
   });
 
-  it('never sends a window below the server minimum', async () => {
+  it('sends no retention window, so 90 days cannot be requested again', async () => {
     rpc.mockReturnValue(resolved({ data: 0 }));
-    await pruneLoginHistory({ retainDays: 1 });
-    expect(rpc.mock.calls[0][1].p_retain_days).toBe(30);
+    await pruneLoginHistory();
+
+    // One argument: the RPC name. There is no p_retain_days to configure.
+    expect(rpc.mock.calls[0]).toHaveLength(1);
+    expect(rpc.mock.calls[0][0]).toBe('admin_prune_login_history');
   });
 
   it('reports a 42501 as forbidden and other failures as db', async () => {
