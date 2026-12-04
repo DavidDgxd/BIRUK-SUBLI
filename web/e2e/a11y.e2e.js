@@ -137,6 +137,10 @@ test.describe('a11y /staff/intake receipt with lost-report flags', () => {
       await page.getByLabel('Item Name').fill('Black folding umbrella');
       await page.getByLabel('Category').selectOption('General');
       await page.getByLabel('Storage location').fill('Locker 3, Bin A');
+      // #212: the photo caption fills Item Name only, so the notes are typed.
+      await page
+        .getByLabel('Private verification notes')
+        .fill('Wooden handle, small tear near the canopy.');
       await page.getByRole('button', { name: 'Take into custody' }).click();
       await expect(
         page.getByRole('heading', { name: 'Possible lost-item matches' }),
@@ -194,6 +198,10 @@ test.describe('a11y /staff/intake receipt for Documents / IDs', () => {
       await page.getByLabel('Item Name').fill('Juan Dela Cruz UB ID');
       await page.getByLabel('Category').selectOption('Documents / IDs');
       await page.getByLabel('Storage location').fill('Locker 3, Bin C');
+      // #212: the photo caption fills Item Name only, so the notes are typed.
+      await page
+        .getByLabel('Private verification notes')
+        .fill('Student ID, name and number visible.');
       await page.getByRole('button', { name: 'Take into custody' }).click();
       await expect(page.getByLabel('English announcement')).toHaveValue(
         /Found a document or ID at/,
