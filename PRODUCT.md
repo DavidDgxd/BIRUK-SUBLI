@@ -32,6 +32,22 @@ acceptance from the University of Baguio. The pitches above are documented
 here as context only; treat deployment as proposed and under review, not as
 contracted or committed by the University.
 
+### Sprint 4 core release
+
+The Sprint 4 release is commit `4f6995d` on `main`. It ships the working core
+workflow:
+
+- **Intake** — shared office login, found-item intake, custody record, photo
+  upload and announcement draft.
+- **Matching and querying** — public text/photo search, browse and item details,
+  plus advisory lost-report matching on the custody receipt.
+- **Claim and release** — claimant name and ID reference, counter release,
+  cash reward rules and the closed-item custody record.
+
+Release verification is recorded in `docs/sprint4-release.md`. The release is a
+verified implementation milestone, not University acceptance or a signed
+deployment agreement.
+
 ## Who uses it
 
 - **Finders and losers (no account).** Anyone can search the shared index by
@@ -93,3 +109,23 @@ Before a pilot, the following remain on the roadmap:
 - A Data Protection Officer-approved consent notice.
 - CAPTCHA and rate limiting on public reports.
 - Cross-office RLS hardening.
+
+## Next sprint backlog
+
+The 3 December 2026 Security Office interview produced policy and operational
+findings. They are documented in `docs/backlog-sprint5.md` and are **not**
+current behaviour in the Sprint 4 release:
+
+- Keep the single shared front-desk terminal account. Add per-transaction
+  receiving/releasing officer attribution and audit; do not introduce individual
+  marshal logins.
+- Define the 3/30/90-day and semester-end retention matrix for items, reports,
+  login history and audit records.
+- Finalise the cash-to-finder rule, bill-denomination logs and cash evidence.
+- Capture bag `Inclusion:` lists with staff-only privacy.
+- Add NTE (Notice to Explain) issuance, acknowledgement and audit reporting.
+- Update the terms and conditions and staff-facing policy copy.
+- Confirm and land the Security Office category taxonomy.
+
+These changes are scoped for the next sprint so they do not block the Sprint 4
+deployment.
