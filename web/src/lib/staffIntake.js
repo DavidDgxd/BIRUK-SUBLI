@@ -41,6 +41,9 @@ import { uploadItemImage } from './storage.js';
  * US-5: `aiCaption` is the raw suggestion produced from the photo. The staffer
  * may edit it before submitting, so it is stored separately from the confirmed
  * verification notes in items.ai_caption.
+ *
+ * US-39: `termsVersion` is the version of the terms the officer accepted. The
+ * form passes it once the acknowledgement is checked, and the item keeps it.
  */
 
 /* Cash is the only category that asks for finder details (US-27). The same
@@ -117,6 +120,7 @@ export async function submitStaffCustody({
   photoUrl = '',
   foundReportId = null,
   aiCaption,
+  termsVersion = null,
   signal,
 }) {
   const cleanTitle = title.trim();
@@ -180,6 +184,7 @@ export async function submitStaffCustody({
     p_finder_contact: finderContact?.trim() || null,
     p_found_report_id: foundReportId || null,
     p_ai_caption: cleanCaption,
+    p_terms_version: termsVersion?.trim() || null,
   });
   if (signal) query = query.abortSignal(signal);
 
