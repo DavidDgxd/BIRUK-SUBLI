@@ -137,13 +137,13 @@ shared.
 |---|---|
 | `/` | Landing page (built) |
 | `/search` | Search results (built) |
-| `/items/:id` | Public item details with counter, hours and collection checklist (built) |
+| `/items/:id` | Public item details with counter, hours and collection checklist; the holding office also sees the private verification notes (#205) (built) |
 | `/report/lost` | Lost-item report form (built) |
 | `/report/found` | Found-item report form (built) |
 | `/offices` | Public drop-off office directory (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
-| `/staff/items` | Items currently held by the signed-in office (built) |
+| `/staff/items` | Items currently held by the signed-in office, with their private verification notes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |

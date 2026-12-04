@@ -98,6 +98,12 @@ begin
     end if;
     -- SECURITY DEFINER RPCs still see every row.
     if public.count_all_items() <> 5 then raise exception 'a definer RPC lost rows'; end if;
+    -- #205: the holding office reads its own private verification notes,
+    -- on a held item and on a closed one.
+    if (select description from public.items where ref_code = 'BS-A1') is distinct from 'red seal'
+       or (select description from public.items where ref_code = 'BS-A2') is distinct from 'brown' then
+        raise exception 'the Security Office cannot read its own private notes';
+    end if;
 end $$;
 
 -- 2. Writes are refused outright, even on the office's own row.
@@ -134,6 +140,11 @@ begin
     end if;
     if exists (select 1 from public.items where finder_payout_name is not null) then
         raise exception 'the Library can read another office''s payout record';
+    end if;
+    -- #205: another office's private notes stay hidden, even by id.
+    if exists (select 1 from public.items
+                where id = '66666666-6666-6666-6666-666666666601' and description is not null) then
+        raise exception 'the Library can read another office''s private notes';
     end if;
 end $$;
 

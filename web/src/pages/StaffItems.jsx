@@ -179,6 +179,17 @@ export default function StaffItems() {
                                 {item.storage_location}
                               </span>
                             )}
+                            {item.description?.trim() && (
+                              <span className="staff-item__notes">
+                                <Icon name="lock" size={16} />
+                                <span>
+                                  <span className="visually-hidden">
+                                    Private notes:{' '}
+                                  </span>
+                                  {item.description.trim()}
+                                </span>
+                              </span>
+                            )}
                           </span>
                           <Icon
                             name="chevron_right"
