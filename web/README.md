@@ -166,7 +166,7 @@ with both towers (CLIP for the legacy combined vector and BGE for the
 two-tower reverse match) and the optional photo with CLIP, all concurrently.
 The legacy halves are averaged with `combineEmbeddings`; the per-modality
 vectors are sent as `p_text_embedding` and `p_image_embedding` (issue #151).
-The RPC then stores the report and returns the `ref_code` shown on the receipt.
+The RPC then stores the report and returns the `ref_code` shown on the confirmation screen.
 
 The RPC exists because `lost_reports` has an INSERT policy for `anon` but **no
 SELECT policy** (`contact_info` is staff-visible PII, so an anon SELECT policy

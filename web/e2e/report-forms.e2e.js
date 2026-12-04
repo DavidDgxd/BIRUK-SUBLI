@@ -198,3 +198,102 @@ for (const { path, labels } of REPORT_ROUTES) {
     });
   });
 }
+
+function localIso(offsetDays) {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+test.describe('lost report date window (#189)', () => {
+  test('the date input allows today and the 30 days before it', async ({ page }) => {
+    await openRoute(page, '/report/lost');
+    const date = page.getByLabel('When did you lose it?');
+    await expect(date).toHaveAttribute('min', localIso(-30));
+    await expect(date).toHaveAttribute('max', localIso(0));
+    await expect(page.getByText('Within the last 30 days.')).toBeVisible();
+  });
+
+  test('a date 31 days ago is rejected with the window in the message', async ({
+    page,
+  }) => {
+    await openRoute(page, '/report/lost');
+    await page.getByLabel('What did you lose?').fill('Black umbrella');
+    await page.getByLabel('Where do you think you lost it?').fill('Session Road');
+    await page.getByLabel('When did you lose it?').fill(localIso(-31));
+    await page.locator('form [type=submit]').click();
+
+    await expect(page.locator('[aria-live="polite"] .form-error')).toContainText(
+      'more than 30 days ago',
+    );
+    await expect(page.getByLabel('When did you lose it?')).toBeFocused();
+    await expect(page.getByLabel('When did you lose it?')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    // The other fields are fine, so only the date is marked.
+    await expect(page.getByLabel('What did you lose?')).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+  });
+
+  test('a date exactly 30 days ago is accepted and sent to the RPC', async ({
+    page,
+  }) => {
+    const sent = [];
+    await page.route('**/rest/v1/rpc/submit_lost_report', async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ ref_code: 'LR-0100', close_key: 'key' }]),
+      });
+    });
+
+    await openRoute(page, '/report/lost');
+    await page.getByLabel('What did you lose?').fill('Black umbrella');
+    await page.getByLabel('Where do you think you lost it?').fill('Session Road');
+    await page.getByLabel('When did you lose it?').fill(localIso(-30));
+    await page.locator('form [type=submit]').click();
+
+    await expect(page.locator('.receipt')).toHaveText('LR-0100');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].p_date_lost).toBe(localIso(-30));
+  });
+
+  test('a date the server refuses shows the date message, not the save error', async ({
+    page,
+  }) => {
+    // The browser and the campus clock can disagree on the edge day.
+    await page.route('**/rest/v1/rpc/submit_lost_report', (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: '22023',
+          message: 'The date cannot be more than 30 days ago.',
+        }),
+      }),
+    );
+
+    await openRoute(page, '/report/lost');
+    await page.getByLabel('What did you lose?').fill('Black umbrella');
+    await page.getByLabel('Where do you think you lost it?').fill('Session Road');
+    await page.getByLabel('When did you lose it?').fill(localIso(-30));
+    await page.locator('form [type=submit]').click();
+
+    const date = page.getByLabel('When did you lose it?');
+    await expect(page.locator('[aria-live="polite"] .form-error')).toHaveText(
+      'The date you lost it cannot be more than 30 days ago.',
+    );
+    await expect(date).toBeFocused();
+    await expect(date).toHaveAttribute('aria-invalid', 'true');
+
+    // Changing the date clears the mark.
+    await date.fill(localIso(0));
+    await expect(date).not.toHaveAttribute('aria-invalid', 'true');
+  });
+});
