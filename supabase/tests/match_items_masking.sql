@@ -267,3 +267,31 @@ begin
         or (v.rpc <> 'match_items' and v.score is null));
     if n > 0 then raise exception '% masked vector scores were wrong', n; end if;
 end $$;
+
+-- Issue #198: Perishable / Food is a canonical category and must stay visible
+-- on the public browse surface (it is not masked). An unknown legacy label
+-- must still round-trip unchanged instead of being dropped.
+insert into public.items (id, ref_code, title, category, status, image_url, holding_office_id, date_received, created_at, is_cash, embedding, text_embedding, search_text) values
+    ('11111111-1111-1111-1111-111111111115', 'REF-PERISHABLE', 'Chicken sandwich', 'Perishable / Food', 'held', 'sandwich.jpg', 'office-1', current_date, now(), false, pg_temp.vec(1, 0), pg_temp.vec384(1, 0), lower('Chicken sandwich Perishable / Food')),
+    ('11111111-1111-1111-1111-111111111116', 'REF-LEGACY-UNKNOWN', 'Blue scarf', 'School Supplies', 'held', 'scarf.jpg', 'office-1', current_date, now(), false, pg_temp.vec(1, 0), pg_temp.vec384(1, 0), lower('Blue scarf School Supplies'));
+
+do $$
+declare
+    food_category text;
+    food_image text;
+    legacy_category text;
+begin
+    select p.category, p.image_url into food_category, food_image
+    from public.list_public_items(50, 0, null, null, null) p
+    where p.id = '11111111-1111-1111-1111-111111111115';
+    if food_category is distinct from 'Perishable / Food'
+       or food_image is distinct from 'sandwich.jpg' then
+        raise exception 'perishable category was masked or renamed: % / %', food_category, food_image;
+    end if;
+
+    select p.category into legacy_category
+    from public.get_item_public('11111111-1111-1111-1111-111111111116') p;
+    if legacy_category is distinct from 'School Supplies' then
+        raise exception 'unknown legacy category changed: %', legacy_category;
+    end if;
+end $$;

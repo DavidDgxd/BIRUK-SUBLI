@@ -79,6 +79,20 @@ contracted or committed by the University.
 - No city-wide or multi-institution deployment.
 - No signed University adoption agreement is represented by this repository.
 
+## Item categories
+
+The counter files each item under one canonical category: General, Electronics,
+Bags & Wallets, Documents / IDs, Keys, Personal Accessories, Clothing,
+Perishable / Food, Cash, Other. `web/src/lib/categories.js` owns the list; the
+public surfaces normalise legacy spellings while still rendering unknown ones.
+`items.category` stays free text rather than a CHECK constraint so older rows
+remain valid.
+
+Perishable / Food is stored in a designated food shelf or fridge and held only
+until the counter closes the same day. The photo is still required. Unclaimed
+food is escalated to the officer-in-charge and disposed of under food-safety
+rules, and its announcement says it is held only for the day.
+
 ## Stack
 
 - **Frontend:** React 19 + Vite, static files, responsive down to 360 px.
