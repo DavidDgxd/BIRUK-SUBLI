@@ -15,9 +15,9 @@ export function captionSource(photo) {
 }
 
 /**
- * A suggestion may replace the notes only when the staffer has not written
+ * A suggestion may replace the Item Name only when the staffer has not written
  * anything yet: the field is empty, or still holds the last suggestion applied.
- * Prefilled report notes count as the staffer's own words and are kept.
+ * Prefilled report titles count as the staffer's own words and are kept.
  */
 export function shouldApplyCaption(current, autoFilled) {
   const trimmed = String(current ?? '').trim();
@@ -40,9 +40,13 @@ export function truncateAtWordBoundary(text, maxLength) {
 /**
  * The caption saved with the item. Only an explicitly accepted, ready
  * suggestion qualifies; ignoring, dismissing or removing the photo leaves it
- * null even if the suggested text was copied into the notes automatically.
+ * null even if the suggested text was auto-filled into the Item Name.
+ *
+ * `fullText` is the untruncated caption, kept separate from `text` (which is
+ * capped for the Item Name input) so a long caption still reaches
+ * `items.ai_caption` and the announcement draft in full.
  */
 export function captionForSubmission(suggestion, accepted) {
   if (!accepted || suggestion?.status !== 'ready') return null;
-  return suggestion.text || null;
+  return suggestion.fullText || suggestion.text || null;
 }

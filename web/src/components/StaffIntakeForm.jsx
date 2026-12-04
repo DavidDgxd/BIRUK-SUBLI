@@ -209,10 +209,10 @@ export default function StaffIntakeForm({
       .then((suggestion) => {
         if (controller.signal.aborted) return;
 
-        const text = truncateAtWordBoundary(
-          suggestion?.caption,
-          MAX_TITLE_LENGTH,
-        );
+        // `text` is capped for the Item Name input; `fullText` keeps the whole
+        // caption for items.ai_caption and the announcement draft.
+        const fullText = String(suggestion?.caption ?? '').trim();
+        const text = truncateAtWordBoundary(fullText, MAX_TITLE_LENGTH);
         if (!text) {
           // Both newly selected and reused (pending-report) photos surface the
           // same error state so the staffer can retry or type the name.
@@ -229,7 +229,7 @@ export default function StaffIntakeForm({
           titleValueRef.current = text;
           setTitle(text);
         }
-        setCaptionSuggestion({ status: 'ready', text, textTl: suggestion?.captionTl ?? null });
+        setCaptionSuggestion({ status: 'ready', text, fullText, textTl: suggestion?.captionTl ?? null });
       })
       .catch((captionError) => {
         if (controller.signal.aborted || captionError.name === 'AbortError')

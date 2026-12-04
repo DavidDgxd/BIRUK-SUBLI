@@ -150,3 +150,55 @@ test('clears a stale suggestion from Item Name when the photo is removed', async
   await expect(itemName).toHaveValue('');
   await expect(page.locator('.caption-suggestion')).toHaveCount(0);
 });
+
+test('submits the accepted caption as p_ai_caption with a staff-edited p_title', async ({
+  page,
+}) => {
+  const suggestion = 'A brown leather wallet sitting on a table.';
+  const editedName = 'Brown leather wallet';
+  const submissions = [];
+
+  await page.route('**/caption/image', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ caption: suggestion }),
+    }),
+  );
+  await page.route('**/rest/v1/rpc/submit_staff_custody', (route) => {
+    submissions.push(route.request().postDataJSON());
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { ref_code: 'BS-0301', item_id: 'e2e-item-caption-payload' },
+      ]),
+    });
+  });
+
+  await openRoute(page, '/staff/intake');
+
+  await page.locator('form input[type=file]').setInputFiles({
+    name: 'wallet.png',
+    mimeType: 'image/png',
+    buffer: PNG_1PX,
+  });
+  await expect(page.getByLabel('Item Name')).toHaveValue(suggestion);
+
+  await page.getByRole('button', { name: 'Use this description' }).click();
+  await page.getByLabel('Item Name').fill(editedName);
+  await page.getByLabel('Category').selectOption('Bags & Wallets');
+  await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page
+    .getByLabel('Private verification notes')
+    .fill('Torn inner lining, serial 991287.');
+  await page.getByRole('button', { name: 'Take into custody' }).click();
+
+  await expect(page.getByText('BS-0301')).toBeVisible();
+  expect(submissions).toHaveLength(1);
+  expect(submissions[0]).toMatchObject({
+    p_title: editedName,
+    p_ai_caption: suggestion,
+    p_description: 'Torn inner lining, serial 991287.',
+  });
+});

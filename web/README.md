@@ -115,8 +115,10 @@ US-5 / #212: the staff intake form sends a newly selected photo to
 `/caption/image`. The returned caption pre-fills the public **Item Name** when it
 is empty (or still holds the previous suggestion) and is always shown as a
 suggestion next to that field, which the staffer can edit or re-apply. The
-private verification notes are never auto-filled. The raw caption is stored
-separately in `items.ai_caption`.
+private verification notes are never auto-filled. The full caption is stored
+separately in `items.ai_caption` — the Item Name is capped at
+`MAX_TITLE_LENGTH`, but the untruncated caption is what reaches `ai_caption` and
+the announcement draft.
 
 The color filter is prepended to the text before embedding, so it participates in
 the text tower.
