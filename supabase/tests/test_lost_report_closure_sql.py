@@ -1,8 +1,9 @@
-"""Checks for the US-33 lost-report closure guarantees.
+"""Checks for the lost-report closure guarantees.
 
-These tests assert on the SQL that ships: the privilege model, the error
-parity, and the non-open preservation rules cannot be weakened without failing
-here. They need no database, and the CI `schema` job runs them. Run with:
+These tests assert on the SQL that ships: the privilege model, the staff-only
+closure contract, and the non-open preservation rules cannot be weakened
+without failing here. They need no database, and the CI `schema` job runs them.
+Run with:
 
     python3 -m unittest discover -s supabase/tests -p 'test_*.py'
 """
@@ -18,6 +19,11 @@ FLOOR_SQL = ROOT / "supabase" / "migrations" / "20261127051448_reverse_match_flo
 # Issue #151 replaces the single raw-cosine floor with per-modality scoring.
 TWO_TOWER_SQL = (
     ROOT / "supabase" / "migrations" / "20261130040000_issue151_reverse_match_two_tower.sql"
+)
+# Issue #193 retires the public self-close path: drops the close RPC and column
+# and returns only ref_code from submission.
+RETIRE_SQL = (
+    ROOT / "supabase" / "migrations" / "20261204120000_issue193_retire_public_close.sql"
 )
 # US-34 adds 'paid_to_finder' to the same custody exclusion list.
 US34_SEARCH_SQL = (
@@ -60,62 +66,79 @@ def last_body(sql, name):
 MIGRATION_CLOSE_KEY = read(CLOSE_KEY_SQL)
 MIGRATION_STAFF = read(STAFF_SQL)
 MIGRATION_FLOOR = read(FLOOR_SQL)
+MIGRATION_RETIRE = read(RETIRE_SQL)
 SCHEMA = read(SCHEMA_SQL)
-SHIPPED_SQL = (MIGRATION_CLOSE_KEY, MIGRATION_STAFF, SCHEMA)
 FUNCTIONS = (
-    "close_lost_report_by_key",
+    "submit_lost_report",
     "staff_lookup_lost_report",
     "staff_close_lost_report",
     "match_lost_reports",
 )
 
 
-class CloseKeyStorage(unittest.TestCase):
-    def test_key_is_mandatory_and_64_lowercase_hex(self):
-        for sql in (MIGRATION_CLOSE_KEY, SCHEMA):
-            self.assertIn("check (close_key ~ '^[0-9a-f]{64}$')", sql)
+class PublicCloseRetired(unittest.TestCase):
+    """Issue #193: no public endpoint accepts a close key, and none is stored."""
 
-    def test_generator_produces_64_hex_characters(self):
-        generated = (
-            "replace(gen_random_uuid()::text, '-', '') "
-            "|| replace(gen_random_uuid()::text, '-', '')"
-        )
-        for sql in (MIGRATION_CLOSE_KEY, SCHEMA):
-            self.assertIn(generated, sql)
-
-    def test_existing_rows_are_backfilled_before_not_null(self):
+    def test_public_close_rpc_is_dropped_and_not_recreated(self):
+        # The retirement migration drops the RPC; no later definition may bring
+        # it back, and schema.sql (a fresh install) must not create it either.
         self.assertIn(
-            "update public.lost_reports set close_key = "
-            "replace(gen_random_uuid()::text, '-', '') "
-            "|| replace(gen_random_uuid()::text, '-', '') "
-            "where close_key is null",
-            MIGRATION_CLOSE_KEY,
+            "drop function if exists public.close_lost_report_by_key(text, text)",
+            MIGRATION_RETIRE,
         )
-        self.assertLess(
-            MIGRATION_CLOSE_KEY.index("where close_key is null"),
-            MIGRATION_CLOSE_KEY.index("close_key set not null"),
-        )
+        for sql in (MIGRATION_RETIRE, SCHEMA):
+            self.assertNotIn("create or replace function public.close_lost_report_by_key", sql)
 
-    def test_key_is_unique(self):
-        for sql in (MIGRATION_CLOSE_KEY, SCHEMA):
+    def test_close_key_column_and_index_are_dropped(self):
+        self.assertIn(
+            "alter table public.lost_reports drop column if exists close_key",
+            MIGRATION_RETIRE,
+        )
+        for sql in (MIGRATION_RETIRE, SCHEMA):
+            self.assertNotIn("lost_reports_close_key_idx", sql)
+
+    def test_submission_returns_only_the_ref_code(self):
+        for sql in (MIGRATION_RETIRE, SCHEMA):
+            signature = header(sql, "submit_lost_report")
+            fn = body(sql, "submit_lost_report")
+            self.assertIn("returns table (ref_code text)", signature)
+            self.assertNotIn("close_key", signature)
+            self.assertNotIn("close_key", fn)
+
+    def test_closure_is_staff_only_but_history_is_preserved(self):
+        # 'self' is no longer reachable (the keyed close RPC is dropped), but the
+        # check keeps it so pre-#193 rows keep their original attribution rather
+        # than being rewritten to 'staff'.
+        for sql in (MIGRATION_RETIRE, SCHEMA):
             self.assertIn(
-                "create unique index if not exists lost_reports_close_key_idx "
-                "on public.lost_reports (close_key)",
-                sql,
+                "closed_by is null or closed_by in ('self', 'staff')", sql
             )
+        # No data rewrite of historical audit rows.
+        self.assertNotIn("set closed_by = 'staff'", MIGRATION_RETIRE)
 
-    def test_closure_status_and_audit_values_are_constrained(self):
+    def test_submission_signature_and_grants_are_unchanged(self):
+        args = "text, text, date, text, text, vector, vector, vector"
+        self.assertIn(
+            f"revoke all on function public.submit_lost_report( {args} ) from public",
+            MIGRATION_RETIRE,
+        )
+        self.assertIn(
+            f"grant execute on function public.submit_lost_report( {args} ) "
+            "to anon, authenticated",
+            MIGRATION_RETIRE,
+        )
+
+
+class CloseStatusTests(unittest.TestCase):
+    def test_closure_status_values_are_constrained(self):
         for sql in (MIGRATION_CLOSE_KEY, SCHEMA):
             self.assertIn(
                 "status in ('open', 'resolved', 'closed_by_user', 'closed')", sql
             )
-            self.assertIn(
-                "closed_by is null or closed_by in ('self', 'staff')", sql
-            )
 
 
 class ReadPrivileges(unittest.TestCase):
-    """close_key and contact_info must not be reachable through PostgREST."""
+    """contact_info must not be reachable through PostgREST."""
 
     def test_no_anon_or_authenticated_select_on_lost_reports(self):
         for sql in (MIGRATION_CLOSE_KEY, SCHEMA):
@@ -131,53 +154,6 @@ class ReadPrivileges(unittest.TestCase):
             )
 
 
-class PublicCloseRpc(unittest.TestCase):
-    def test_every_miss_raises_one_identical_p0002(self):
-        for sql in (MIGRATION_CLOSE_KEY, SCHEMA):
-            fn = body(sql, "close_lost_report_by_key")
-            self.assertEqual(
-                fn.count("raise exception '%', c_not_found using errcode = 'p0002'"),
-                2,
-                "blank input and an unmatched row must share one message",
-            )
-            self.assertEqual(fn.count("errcode = 'p0002'"), 2)
-            self.assertIn(
-                "c_not_found constant text := "
-                "'report not found or invalid close link.'",
-                fn,
-            )
-
-    def test_ref_and_key_are_matched_in_one_predicate(self):
-        for sql in (MIGRATION_CLOSE_KEY, SCHEMA):
-            fn = body(sql, "close_lost_report_by_key")
-            self.assertIn(
-                "where lr.ref_code = v_ref_code and lr.close_key = v_close_key",
-                fn,
-            )
-            self.assertNotIn(
-                "select lr.id, lr.status, lr.closed_at into v_id, v_status, "
-                "v_closed_at from public.lost_reports lr where lr.ref_code = "
-                "v_ref_code for update",
-                fn,
-                "a ref-only lookup would make a wrong key distinguishable",
-            )
-
-    def test_only_open_reports_are_updated(self):
-        for sql in (MIGRATION_CLOSE_KEY, SCHEMA):
-            fn = body(sql, "close_lost_report_by_key")
-            self.assertIn(
-                "if v_status <> 'open' then return query select v_ref_code, "
-                "v_status, v_closed_at",
-                fn,
-            )
-            self.assertIn("where lost_reports.id = v_id and lost_reports.status = 'open'", fn)
-            self.assertIn(
-                "set status = 'closed', closed_at = timezone('utc'::text, "
-                "now()), closed_by = 'self'",
-                fn,
-            )
-
-
 class StaffCloseRpc(unittest.TestCase):
     def test_staff_calls_require_an_active_office_or_admin(self):
         for sql in (MIGRATION_STAFF, SCHEMA):
@@ -187,11 +163,11 @@ class StaffCloseRpc(unittest.TestCase):
                 self.assertIn("o.auth_user_id = auth.uid()", fn)
                 self.assertIn("o.status = 'active'", fn)
 
-    def test_lookup_never_projects_pii_or_the_secret(self):
+    def test_lookup_never_projects_pii_or_a_secret(self):
         for sql in (MIGRATION_STAFF, SCHEMA):
             signature = header(sql, "staff_lookup_lost_report")
             fn = body(sql, "staff_lookup_lost_report")
-            for leaked in ("contact_info", "created_at", "close_key"):
+            for leaked in ("contact_info", "created_at"):
                 self.assertNotIn(leaked, signature)
                 self.assertNotIn(leaked, fn)
 
@@ -260,6 +236,8 @@ class MatchingExclusion(unittest.TestCase):
 
 class SchemaMirror(unittest.TestCase):
     def test_ai_service_schema_matches_the_migrations(self):
+        # Retire runs last so its submit_lost_report / staff RPCS win, exactly
+        # as a fresh sequential apply would.
         migrations = (
             MIGRATION_CLOSE_KEY
             + " "
@@ -270,6 +248,8 @@ class SchemaMirror(unittest.TestCase):
             + read(US34_SEARCH_SQL)
             + " "
             + read(TWO_TOWER_SQL)
+            + " "
+            + MIGRATION_RETIRE
         )
         for name in FUNCTIONS:
             self.assertEqual(
