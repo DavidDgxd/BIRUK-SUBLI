@@ -8,6 +8,7 @@ import {
   SearchError,
 } from './aiService.js';
 import { combineEmbeddings } from './searchItems.js';
+import { isCashCategory, normalizeCategory } from './categories.js';
 import { uploadItemImage } from './storage.js';
 
 /*
@@ -58,7 +59,7 @@ export function validateCashFinderDetails({
   finderName,
   finderContact,
 }) {
-  if (category !== 'Cash') return {};
+  if (!isCashCategory(category)) return {};
   const errors = {};
   if (!String(finderName ?? '').trim()) {
     errors.finderName = CASH_FINDER_MESSAGES.finderName;
@@ -123,13 +124,14 @@ export async function submitStaffCustody({
   const cleanDescription = description.trim();
   const cleanStorage = storageLocation.trim();
   const cleanCaption = aiCaption?.trim() || null;
-  const isCash = category === 'Cash';
+  const cleanCategory = normalizeCategory(category);
+  const isCash = isCashCategory(cleanCategory);
 
   // Storage location and the staff-only description are deliberately left out:
   // where a shelf is says nothing about what the item is, and the description
   // holds the counter check. The public index only sees fields a visitor can
   // already infer from the photo and the listing.
-  const matchingText = [cleanTitle, category, cleanCaption]
+  const matchingText = [cleanTitle, cleanCategory, cleanCaption]
     .filter(Boolean)
     .join(' ')
     .slice(0, MAX_EMBED_TEXT_LENGTH);
@@ -168,7 +170,7 @@ export async function submitStaffCustody({
     p_office_id: officeId,
     p_title: cleanTitle,
     p_description: cleanDescription,
-    p_category: category,
+    p_category: cleanCategory,
     p_storage_location: cleanStorage,
     p_image_url: imageUrl,
     p_embedding: legacyEmbedding,

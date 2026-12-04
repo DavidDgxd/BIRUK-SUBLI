@@ -40,6 +40,7 @@ import {
   POSSIBLE_ONLY_LIMIT,
   TEXT_STRONG_FLOOR,
   calibrateMatchScore,
+  maskSearchItem,
   matchSimilarityOf,
   searchItems,
 } from './searchItems.js';
@@ -766,5 +767,16 @@ describe('match score display', () => {
     expect(calibrateMatchScore(0.7).percent).toBe(98);
     expect(calibrateMatchScore(0.69).percent).toBe(95);
     expect(calibrateMatchScore(0.64).percent).toBe(81);
+  });
+});
+
+describe('public search category display (#198)', () => {
+  it('normalises a legacy food label and leaves unknown labels alone', () => {
+    expect(maskSearchItem({ id: 'food', category: 'food' })).toMatchObject({ category: 'Perishable / Food' });
+    expect(maskSearchItem({ id: 'unknown', category: 'School Supplies' })).toMatchObject({ category: 'School Supplies' });
+  });
+
+  it('keeps the legacy document spelling masked without renaming it', () => {
+    expect(maskSearchItem({ id: 'doc', title: 'Juan ID', category: 'Document/ID', image_url: 'id.jpg' })).toMatchObject({ title: 'Documents / IDs', category: 'Document/ID', image_url: null });
   });
 });

@@ -11,6 +11,7 @@ import {
   truncateAtWordBoundary,
 } from '../lib/captionSuggestion.js';
 import { submitStaffCustody, validateCashFinderDetails, cashRewardDate } from '../lib/staffIntake.js';
+import { CATEGORIES, categoryHandling } from '../lib/categories.js';
 import { intakePrefillFromReport } from '../lib/foundReports.js';
 import { ACCEPTED_IMAGE_TYPES, MAX_SOURCE_BYTES } from '../lib/storage.js';
 
@@ -23,20 +24,10 @@ const MAX_DESCRIPTION_LENGTH = 1000;
 /*
  * 'Cash' is special: it is the one category with a statutory retention rule
  * (a 6-month reward clock, see calculate_cash_reward_date), so the form asks
- * for the amount and the finder when it is chosen. Every other value is stored
- * as free-text classification.
+ * for the amount and the finder when it is chosen. Perishable / Food shows its
+ * handling rules before submit (#198). The category list itself lives in
+ * lib/categories.js so intake, browse and announcement drafts share it.
  */
-const CATEGORIES = [
-  'General',
-  'Electronics',
-  'Bags & Wallets',
-  'Documents / IDs',
-  'Keys',
-  'Personal Accessories',
-  'Clothing',
-  'Cash',
-  'Other',
-];
 
 const ERROR_COPY = {
   'ai-unreachable':
@@ -147,6 +138,7 @@ export default function StaffIntakeForm({
   const errorId = useId();
 
   const isCash = category === 'Cash';
+  const handling = categoryHandling(category);
   const suggestionApplied =
     captionSuggestion?.status === 'ready' &&
     description.trim() === captionSuggestion.text.trim();
@@ -800,6 +792,19 @@ export default function StaffIntakeForm({
             </option>
           ))}
         </select>
+        {handling && (
+          <div className="handling-notice" aria-live="polite">
+            <p className="handling-notice__title">
+              <Icon name="warning" />
+              {handling.title}
+            </p>
+            <ul className="handling-notice__list">
+              {handling.rules.map((rule) => (
+                <li key={rule}>{rule}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div className="field">

@@ -256,6 +256,22 @@ grant on the match or dismissal RPC, so the panel shows an explicit unavailable
 state and makes no call. Flags and contact detail live in memory for the life of
 the receipt only; nothing is written to client storage.
 
+## Item categories (#198)
+
+`src/lib/categories.js` is the single taxonomy: General, Electronics, Bags &
+Wallets, Documents / IDs, Keys, Personal Accessories, Clothing, Perishable /
+Food, Cash, Other. Intake, public browse, search and announcement drafts read
+it. `normalizeCategory()` maps the legacy `Document/ID` spelling and
+case/whitespace variants onto the canonical value and leaves an unknown label
+as typed, so older rows still render. `items.category` deliberately keeps no
+CHECK constraint: legacy rows and staff-typed values would block it.
+
+`Perishable / Food` shows its handling rules before submit: designated food
+shelf or fridge, held only until the counter closes today, photo still required,
+escalate unclaimed food to the officer-in-charge for disposal under food-safety
+rules. Announcement drafts add a same-day holding notice in English and
+Filipino. Perishable titles, photos and categories stay visible publicly.
+
 ## Announcement drafts (US-24)
 
 The custody receipt carries a ready-to-post announcement, editable and copyable
