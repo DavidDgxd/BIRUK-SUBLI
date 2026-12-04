@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { formatDate, formatTime } from './CloseLostReportPanel.jsx';
+
+/*
+ * The panel pulls formatters through components that import the shared
+ * Supabase client. Stub it so the suite runs in a clean checkout without a
+ * web/.env file, matching the convention in the lib/*.test.js suites.
+ */
+vi.mock('../lib/supabase.js', () => ({ supabase: null }));
 
 /*
  * The counter panel shows date_lost and the optional time_lost (issue #188).
