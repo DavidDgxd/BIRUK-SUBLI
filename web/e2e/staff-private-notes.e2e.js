@@ -143,7 +143,25 @@ test.describe('private notes for the holding office', () => {
   });
 
   for (const theme of ['light', 'dark']) {
-    test(`has no axe violations in ${theme} theme`, async ({ page }) => {
+    test(`the held items list with notes has no axe violations in ${theme} theme`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await mockItems(page);
+      await openRoute(page, '/staff/items');
+      await expect(page.getByRole('link', { name: /Brown envelope/ })).toContainText(NOTES);
+
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+      expect(
+        results.violations.map(
+          (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+        ),
+      ).toEqual([]);
+    });
+  }
+
+  for (const theme of ['light', 'dark']) {
+    test(`the item page has no axe violations in ${theme} theme`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme });
       await mockItems(page);
       await page.route('**/rest/v1/rpc/get_item_public', (route) => json(route, [PUBLIC_ITEM]));
