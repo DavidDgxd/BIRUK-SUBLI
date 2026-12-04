@@ -1,0 +1,88 @@
+name: Deploy AI service
+
+# Merging to main deploys the AI service. Pull requests only run CI.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ai-service/**'
+      - '.github/workflows/deploy-ai.yml'
+  workflow_dispatch:
+
+# Never run two deploys at once; queue the newer one instead of cancelling it.
+concurrency:
+  group: deploy-ai
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.AI_SSH_KEY }}
+          SSH_HOST: ${{ secrets.AI_HOST }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # Pin AI_KNOWN_HOSTS instead if you want to remove the trust-on-first-use
+          # step. Keyscan is acceptable for a single-purpose student VM.
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Sync ai-service to the host
+        env:
+          SSH_HOST: ${{ secrets.AI_HOST }}
+          SSH_USER: ${{ secrets.AI_USER }}
+          SSH_PORT: ${{ secrets.AI_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          # .env is excluded and survives --delete, so the server keeps its
+          # Supabase credentials and CI never sees them.
+          rsync -az --delete \
+            --exclude '.env' \
+            --exclude 'venv/' \
+            --exclude '__pycache__/' \
+            --exclude '.ruff_cache/' \
+            -e "ssh -p $SSH_PORT" \
+            ai-service/ "$SSH_USER@$SSH_HOST:/opt/biruk/ai-service/"
+
+      - name: Rebuild and restart
+        env:
+          SSH_HOST: ${{ secrets.AI_HOST }}
+          SSH_USER: ${{ secrets.AI_USER }}
+          SSH_PORT: ${{ secrets.AI_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" '
+            set -euo pipefail
+            cd /opt/biruk/ai-service
+            docker compose up -d --build --remove-orphans
+            # Old builds are dangling images of ~4 GB each; keep the disk from filling.
+            docker image prune -f
+            docker compose ps
+          '
+
+      - name: Wait for health
+        env:
+          AI_DOMAIN: ${{ secrets.AI_DOMAIN }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 36); do
+            if curl -fsS "https://$AI_DOMAIN/health"; then
+              echo
+              echo "healthy after $((i * 10))s"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::https://$AI_DOMAIN/health did not become healthy within 6 minutes"
+          exit 1
