@@ -7,9 +7,12 @@ held and report lost or found items. It does not support peer-to-peer
 exchange, in-app messaging, or online claims. The interface wears the
 official UB identity (seal, crimson, Poppins/Raleway).
 
-**Status:** landing page, search results, public item pages, the lost- and found-item
-reports, the office directory, the shared office login with counter intake and held
-items, and the admin offices and search-synonym screens are built.
+**Status:** the Sprint 4 core release (`4f6995d`) covers staff intake, public
+search and matching, and claim/release at the counter. The landing page, public
+item pages, lost- and found-item reports, office directory, shared office login,
+held-items list, admin offices, login history, synonyms and usage report are
+built. See the root [`README.md`](../README.md) and
+[`docs/sprint4-release.md`](../docs/sprint4-release.md) for the release evidence.
 
 ## Getting started
 
@@ -22,6 +25,51 @@ npm run lint
 npm run build     # outputs dist/
 npm run preview   # serves dist/ on http://localhost:4173
 ```
+
+## Sprint 4 verification
+
+Run these from `web/` before a release. The CI `web` job runs lint and build
+only, so Vitest and Playwright are a local release gate.
+
+```bash
+npm ci
+npm run lint
+npm test
+npm run build
+
+npx playwright install chromium
+npx playwright test
+```
+
+Targeted core workflow E2E:
+
+```bash
+npx playwright test \
+  e2e/staff-login-errors.e2e.js \
+  e2e/staff-intake-cash.e2e.js \
+  e2e/staff-intake-prefill.e2e.js \
+  e2e/staff-intake-lost-report-flags.e2e.js \
+  e2e/search-states.e2e.js \
+  e2e/search-filters.e2e.js \
+  e2e/release-cash-reward.e2e.js \
+  e2e/item-custody-record.e2e.js \
+  e2e/close-lost-report.e2e.js
+```
+
+Last verified on 4 December 2026 against `main` at `4f6995d`:
+
+| Check | Result |
+| --- | --- |
+| `npm run lint` | pass |
+| `npm test` | 287 passed, 21 files |
+| `npm run build` | pass, 403 modules |
+| Targeted Playwright suite | 212 passed across w320, w360, w768, w1280 |
+| `python3 -m unittest discover -s supabase/tests -p 'test_*.py' -v` | 130 passed |
+| `python3 -m compileall -q -x '(^|/)venv/' ai-service` | pass |
+
+The repository has no root `package.json`; run Supabase and AI checks from the
+repository root. Full SQL and release steps are in
+[`docs/sprint4-release.md`](../docs/sprint4-release.md).
 
 ## Project structure
 
@@ -382,6 +430,42 @@ which keeps an office-less admin out of the counter pages — intake files items
 against an office id and cannot work without one. Both checks are UI only; the
 role is re-verified server-side on every admin action.
 
+## Production build and deploy
+
+Build from `main` with the production values below. Vite bakes environment
+variables into the bundle at build time, so rebuild after changing any of them.
+
+```bash
+VITE_SUPABASE_URL=https://vwegcexuyznfsbgzurxa.supabase.co
+VITE_SUPABASE_ANON_KEY=<anon-key>
+VITE_AI_SERVICE_URL=https://<ai-service-host>
+```
+
+```bash
+npm ci
+npm run lint
+npm test
+npm run build
+```
+
+Deploy `dist/` to the static host. The host must serve `index.html` for unknown
+paths (`/* /index.html 200` or the equivalent rewrite), otherwise refreshing
+`/search` or `/staff/items` returns a 404.
+
+**Never set `VITE_STAFF_DEV_SESSION=true` in a production build.** It bypasses
+the real staff login and acts as `UB_SECURITY` with a visible "not real auth"
+badge. It is only for local counter-page work. Do not set
+`VITE_STAFF_OFFICE_ID` or `VITE_STAFF_OFFICE_NAME` in production either.
+
+`VITE_AI_SERVICE_URL` must be the public HTTPS URL of the FastAPI service. If it
+is omitted, the browser assumes the page host on port 8000, which is wrong for a
+static deployment and breaks search and captioning.
+
+The Supabase project, migrations, Edge Functions and storage bucket are separate
+deployment steps. See [`docs/sprint4-release.md`](../docs/sprint4-release.md) for
+`supabase db push`, function deployment, secrets, bucket verification, AI
+service start-up and the rollback plan.
+
 ## Notes
 
 - Fonts are self-hosted woff2 files (Poppins and Raleway, the University of
@@ -390,9 +474,8 @@ role is re-verified server-side on every admin action.
   sits in the header on every page.
 - The UI is plain semantic HTML styled from the tokens in `styles.css`; there is
   no Material 3 dependency or shared theme layer.
-- Deploying `dist/` to static hosting: add an SPA fallback so unknown paths serve
-  `index.html` (for example a Netlify `_redirects` rule `/* /index.html 200`, or
-  the equivalent rewrite on your host), otherwise refreshing `/search` will 404.
+- Deployment, SPA fallback and production environment checks are documented in
+  “Production build and deploy” above and in `docs/sprint4-release.md`.
 
 ## Accessibility and QA checklist (landing page)
 
