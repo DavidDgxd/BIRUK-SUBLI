@@ -1,0 +1,131 @@
+"""Checks for the US-39 terms-version guarantees.
+
+The migration adds the accepted version to items and the intake RPC, and the
+AI service schema mirrors it. Run with:
+
+    python3 -m unittest discover -s supabase/tests -p 'test_*.py'
+"""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MIGRATIONS = ROOT / "supabase" / "migrations"
+SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
+MIGRATION_FILE = "20261204130000_staff_terms_acceptance.sql"
+
+
+def read(path):
+    """Comment-free, lowercase, whitespace-collapsed SQL for token checks."""
+    raw = path.read_text(encoding="utf-8")
+    body = "\n".join(re.sub(r"--.*", "", line) for line in raw.splitlines())
+    return re.sub(r"\s+", " ", body).strip().lower()
+
+
+def definition_start(sql, name):
+    return sql.index(f"create or replace function public.{name}")
+
+
+def header(sql, name):
+    start = definition_start(sql, name)
+    return sql[start : sql.index("as $$", start)]
+
+
+def body(sql, name):
+    start = definition_start(sql, name)
+    opening = sql.index("$$", start) + 2
+    return sql[opening : sql.index("$$", opening)].strip()
+
+
+MIGRATION = read(MIGRATIONS / MIGRATION_FILE)
+SCHEMA = read(SCHEMA_SQL)
+SHIPPED = (MIGRATION, SCHEMA)
+INTAKE = "submit_staff_custody"
+
+
+class ItemsColumns(unittest.TestCase):
+    def test_migration_adds_both_columns(self):
+        self.assertIn(
+            "add column if not exists terms_version text", MIGRATION
+        )
+        self.assertIn(
+            "add column if not exists terms_acknowledged_at timestamptz",
+            MIGRATION,
+        )
+
+    def test_schema_carries_both_columns(self):
+        self.assertIn(
+            "terms_version text, terms_acknowledged_at timestamptz",
+            SCHEMA,
+        )
+
+    def test_the_pair_is_constrained_together(self):
+        self.assertIn(
+            "add constraint items_terms_acknowledged_together "
+            "check ((terms_version is null) = (terms_acknowledged_at is null))",
+            MIGRATION,
+        )
+        self.assertIn(
+            "terms_version text, terms_acknowledged_at timestamptz, "
+            "constraint items_terms_acknowledged_together "
+            "check ((terms_version is null) = (terms_acknowledged_at is null))",
+            SCHEMA,
+        )
+
+
+class IntakeRpc(unittest.TestCase):
+    def test_the_new_parameter_is_optional_for_the_rollout(self):
+        for sql in SHIPPED:
+            signature = header(sql, INTAKE)
+            self.assertIn("p_terms_version text default null", signature)
+            self.assertIn("security definer", signature)
+            self.assertIn("set search_path = public, pg_temp", signature)
+
+    def test_the_old_signature_is_dropped_first(self):
+        self.assertIn(
+            "drop function if exists public.submit_staff_custody( "
+            "text, text, text, text, text, text, vector, date, numeric, "
+            "text, text, uuid, text, vector, vector )",
+            MIGRATION,
+        )
+
+    def test_the_version_and_time_are_written_with_the_item(self):
+        for sql in SHIPPED:
+            fn = body(sql, INTAKE)
+            self.assertIn(
+                "v_terms_version text := "
+                "nullif(btrim(coalesce(p_terms_version, '')), '')",
+                fn,
+            )
+            self.assertIn(
+                "ai_caption, terms_version, terms_acknowledged_at", fn
+            )
+            self.assertIn(
+                "case when v_terms_version is null then null else now() end",
+                fn,
+            )
+
+    def test_execute_keeps_the_dev_anon_grant(self):
+        for sql in SHIPPED:
+            self.assertIn(
+                "grant execute on function public.submit_staff_custody( "
+                "text, text, text, text, text, text, vector, date, numeric, "
+                "text, text, uuid, text, vector, vector, text ) "
+                "to anon, authenticated",
+                sql,
+            )
+
+
+class SchemaMirror(unittest.TestCase):
+    def test_the_intake_rpc_matches_the_migration(self):
+        for part in (header, body):
+            self.assertEqual(
+                part(MIGRATION, INTAKE),
+                part(SCHEMA, INTAKE),
+                f"{INTAKE} drifted between the migration and schema.sql",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

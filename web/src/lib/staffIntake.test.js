@@ -467,3 +467,40 @@ describe('US-27 cash finder details', () => {
     );
   });
 });
+
+describe('US-39 terms acceptance', () => {
+  beforeEach(() => {
+    rpc.mockReset();
+    uploadItemImage.mockReset();
+    embedText.mockReset();
+    embedItemText.mockReset();
+    embedImageOrNull.mockReset();
+    embedImageFromUrlOrNull.mockReset();
+    combineEmbeddings.mockReset();
+
+    rpc.mockReturnValue(resolvedRpc());
+    uploadItemImage.mockResolvedValue('https://example.test/photo.webp');
+    embedText.mockResolvedValue({ embedding: [1, 0] });
+    embedItemText.mockResolvedValue({ embedding: [2, 0] });
+    embedImageOrNull.mockResolvedValue(null);
+    combineEmbeddings.mockImplementation((vectors) => vectors[0]);
+  });
+
+  it('sends the accepted terms version with the intake', async () => {
+    await submitStaffCustody({ ...CUSTODY, termsVersion: '2026-12-04' });
+
+    expect(rpc).toHaveBeenCalledWith(
+      'submit_staff_custody',
+      expect.objectContaining({ p_terms_version: '2026-12-04' }),
+    );
+  });
+
+  it('sends a null version when none was accepted', async () => {
+    await submitStaffCustody(CUSTODY);
+
+    expect(rpc).toHaveBeenCalledWith(
+      'submit_staff_custody',
+      expect.objectContaining({ p_terms_version: null }),
+    );
+  });
+});
