@@ -13,13 +13,14 @@ import AdminSynonyms from './pages/AdminSynonyms.jsx';
 import AdminUsageReport from './pages/AdminUsageReport.jsx';
 import ItemDetails from './pages/ItemDetails.jsx';
 import Offices from './pages/Offices.jsx';
+import Terms from './pages/Terms.jsx';
 import RoutePlaceholder from './pages/RoutePlaceholder.jsx';
 
 /*
  * Route table. "/", "/search", "/report/lost", "/report/found",
- * "/close-report", "/offices", "/staff/login", "/staff/intake", "/staff/items",
- * "/admin/offices", "/admin/login-history", "/admin/usage-report" and
- * "/items/:id" are built.
+ * "/close-report", "/offices", "/terms", "/staff/login", "/staff/intake",
+ * "/staff/items", "/admin/offices", "/admin/login-history",
+ * "/admin/usage-report" and "/items/:id" are built.
  * The remaining paths are linked from the landing page and render a placeholder
  * until their features land.
  */
@@ -34,6 +35,7 @@ export default function App() {
       <Route path="/report/found" element={<ReportFound />} />
       <Route path="/close-report" element={<CloseLostReport />} />
       <Route path="/offices" element={<Offices />} />
+      <Route path="/terms" element={<Terms />} />
       <Route path="/staff/intake" element={<StaffIntake />} />
       <Route path="/staff/items" element={<StaffItems />} />
       <Route path="/admin/offices" element={<AdminOffices />} />
