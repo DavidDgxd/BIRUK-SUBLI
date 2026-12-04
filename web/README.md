@@ -217,8 +217,9 @@ the item in at any participating counter.
 
 Selecting a report copies its `image_url` into the photo preview and its
 `short_note` into the Item Name and private verification notes. The officer still
-records the category, storage location and date received, and edits the private
-verification notes as needed. If the report photo is kept, the existing public
+records the category and storage location, and edits the private verification
+notes as needed. The date received defaults to today and is only changed when the
+item was handed in on an earlier day. If the report photo is kept, the existing public
 URL is reused instead of uploading a second copy; choosing a new file replaces it
 normally.
 

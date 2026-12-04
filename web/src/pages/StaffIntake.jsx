@@ -64,7 +64,7 @@ export default function StaffIntake() {
             title="Staff sign-in required"
             message="This counter is only available to a signed-in office login."
             deniedTitle="Counter logins only"
-            deniedMessage="This counter files items against one office, and the central admin does not belong to one. Sign in with an office login to log items, or head back to the directory."
+            deniedMessage="This counter records items for one office, and the central admin does not belong to one. Sign in with an office login to record items, or head back to the directory."
             from="/staff/intake"
           >
             <>
