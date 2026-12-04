@@ -28,6 +28,22 @@ async function submitLogin(
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
+/** A controlled set of rows for the pagination specs, newest first. */
+function historyRows(count) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `11111111-1111-1111-1111-${String(index).padStart(12, '0')}`,
+    occurred_at: new Date(
+      Date.UTC(2026, 10, 23, 12, 0) - index * 60_000,
+    ).toISOString(),
+    account_label: `signin-${index + 1}@ubaguio.edu.ph`,
+    office_id: OFFICE.id,
+    role: 'office_staff',
+    status: 'success',
+    failure_reason: null,
+    device_info: 'Chrome on Windows',
+  }));
+}
+
 function horizontalOverflow(page) {
   return page.evaluate(
     () =>
@@ -194,17 +210,69 @@ test.describe('admin login history', () => {
     expect(history.requests.at(-1).p_role).toBe('central_admin');
   });
 
+  test('shows ten rows per page and steps through the pages', async ({ page }) => {
+    const history = await mockHistory(page, { rows: historyRows(24) });
+    await openRoute(page, '/admin/login-history');
+
+    await expect(
+      page.getByText('Showing 1–10 of 24 · Page 1 of 3'),
+    ).toBeVisible();
+    await expect(accountColumn(page)).toHaveCount(10);
+    await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    expect(history.requests.at(-1)).toMatchObject({ p_limit: 10, p_offset: 0 });
+
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(
+      page.getByText('Showing 11–20 of 24 · Page 2 of 3'),
+    ).toBeVisible();
+    await expect(accountColumn(page)).toHaveCount(10);
+    expect(history.requests.at(-1)).toMatchObject({ p_limit: 10, p_offset: 10 });
+
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(
+      page.getByText('Showing 21–24 of 24 · Page 3 of 3'),
+    ).toBeVisible();
+    await expect(accountColumn(page)).toHaveCount(4);
+    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Previous' }).click();
+    await expect(
+      page.getByText('Showing 11–20 of 24 · Page 2 of 3'),
+    ).toBeVisible();
+  });
+
+  test('resets to page 1 when a filter is applied', async ({ page }) => {
+    const history = await mockHistory(page, { rows: historyRows(24) });
+    await openRoute(page, '/admin/login-history');
+
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(
+      page.getByText('Showing 11–20 of 24 · Page 2 of 3'),
+    ).toBeVisible();
+
+    // signin-1 also matches signin-10 … signin-19, so 11 rows remain.
+    await page.getByLabel('Account search').fill('signin-1');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+
+    await expect(
+      page.getByText('Showing 1–10 of 11 · Page 1 of 2'),
+    ).toBeVisible();
+    expect(history.requests.at(-1).p_offset).toBe(0);
+  });
+
   test('exports only the visible columns as a timestamped CSV', async ({ page }) => {
     const rows = [{ ...HISTORY[0], user_id: 'secret-user-id' }];
     await mockHistory(page, { rows });
     await openRoute(page, '/admin/login-history');
     await expect(accountColumn(page)).toHaveCount(1);
     await expect(
-      page.getByText('Exports the rows currently shown, with times in UTC.'),
+      page.getByText(
+        'Exports the rows on this page and the current filters, with times in UTC.',
+      ),
     ).toBeVisible();
 
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export visible rows' }).click();
+    await page.getByRole('button', { name: 'Export this page' }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/^login-history-.*\.csv$/);
 
@@ -218,20 +286,23 @@ test.describe('admin login history', () => {
     expect(csv).not.toContain('UB_SECURITY');
   });
 
-  test('prunes a confirmed retention window and reloads the log', async ({ page }) => {
+  test('prunes the fixed 30-day window and reloads the log', async ({ page }) => {
     const history = await mockHistory(page);
     const prunes = await capturePrunes(page, { body: 4 });
     await openRoute(page, '/admin/login-history');
     await expect(accountColumn(page)).toHaveCount(3);
     const requestsBefore = history.requests.length;
 
-    await page.getByLabel('Prune rows older than').selectOption('30');
-    await page.getByRole('button', { name: 'Prune login history' }).click();
+    // There is no window picker any more: the note states the fixed window.
+    await expect(page.getByText(/kept for 30 days/)).toBeVisible();
+    await expect(page.getByLabel('Prune rows older than')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Prune expired rows' }).click();
     await expect(page.getByText('Delete rows older than 30 days? This cannot be undone.')).toBeVisible();
     expect(prunes).toHaveLength(0);
 
     await page.getByRole('button', { name: 'Confirm prune' }).click();
-    await expect.poll(() => prunes.at(-1)?.p_retain_days).toBe(30);
+    await expect.poll(() => prunes.length).toBe(1);
     await expect(page.getByText('Removed 4 rows older than 30 days.')).toBeVisible();
     await expect.poll(() => history.requests.length).toBeGreaterThan(requestsBefore);
   });

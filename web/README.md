@@ -149,6 +149,7 @@ shared.
 | `/staff/intake` | Staff counter intake (built) |
 | `/staff/items` | Items currently held by the signed-in office, with their private verification notes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
+| `/admin/login-history` | Central admin: sign-in history, 10 rows per page, 30-day retention (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |
 
@@ -342,6 +343,23 @@ They never include claimant, finder, ID or cash details. CSV cells go through
 the shared `csvCell` formula guard in `src/lib/csv.js`. jsPDF and
 `jspdf-autotable` load only when **Export PDF** is clicked, so they stay out of
 the main bundle.
+
+## Login history (`/admin/login-history`)
+
+US-37: every office sign-in and failed attempt is appended through
+`record_login_attempt` and read only by the central admin through
+`admin_list_login_history`. Neither table privilege is granted to a browser
+role, so the two `SECURITY DEFINER` RPCs are the whole surface.
+
+Login history is kept for **30 days** and shown **10 rows at a time**. The read
+RPC takes `p_limit`/`p_offset`, hides anything older than 30 days and returns
+`total_count` with each row, so the page indicator needs no second query. A
+trigger on `login_history` deletes expired rows on the next write; the admin's
+**Prune expired rows** button runs the same window by hand and records it in
+`login_history_prune_audit`. There is no retention picker, and
+`admin_prune_login_history` takes no window, so a longer retention cannot be
+configured. The office filter stays until #191 makes the Security Office the
+only office.
 
 ## Credential reset (`/admin/offices`)
 

@@ -1,7 +1,16 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import { listOffices } from '../lib/offices.js';
-import { buildLoginHistoryCsv, fetchLoginHistory, formatManilaTime, loginHistoryCsvFilename, pruneLoginHistory } from '../lib/loginHistory.js';
+import {
+  buildLoginHistoryCsv,
+  clampLoginHistoryPage,
+  fetchLoginHistory,
+  formatManilaTime,
+  LOGIN_HISTORY_PAGE_SIZE,
+  LOGIN_HISTORY_RETENTION_DAYS,
+  loginHistoryCsvFilename,
+  pruneLoginHistory,
+} from '../lib/loginHistory.js';
 
 /*
  * Login history table and filters (US-37).
@@ -11,6 +20,9 @@ import { buildLoginHistoryCsv, fetchLoginHistory, formatManilaTime, loginHistory
  * applied server-side. Admin rows have no office id (they belong to no office),
  * so choosing "Central admin" sends a role filter rather than an office filter;
  * this keeps older admin rows reachable beyond the first page.
+ *
+ * The list is one page of ten rows plus a total count. Retention is fixed at
+ * 30 days, so the note explains the prune instead of offering a window picker.
  */
 
 const ALL = '';
@@ -29,10 +41,12 @@ export default function LoginHistoryPanel({ active = true }) {
   const [draft, setDraft] = useState(EMPTY_FILTERS);
   const [applied, setApplied] = useState(EMPTY_FILTERS);
   const [rows, setRows] = useState(null); // null while a load runs
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(1);
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
-  const [retainDays, setRetainDays] = useState('90');
+  const lastTotal = useRef(0);
   const [confirmPrune, setConfirmPrune] = useState(false);
   const [pruning, setPruning] = useState(false);
   const [pruneMessage, setPruneMessage] = useState('');
@@ -89,12 +103,28 @@ export default function LoginHistoryPanel({ active = true }) {
         dateFrom: applied.from,
         dateTo: applied.to,
         role: adminOnly ? CENTRAL_ADMIN : null,
+        page,
+        pageSize: LOGIN_HISTORY_PAGE_SIZE,
       },
       { signal: controller.signal },
     )
       .then((data) => {
         if (!live) return;
-        setRows(data);
+
+        // An empty page usually means rows were pruned. Fall back to the last
+        // known total and step back instead of showing a false empty state.
+        if (data.rows.length === 0 && page > 1) {
+          const fallbackTotal = data.totalCount || lastTotal.current;
+          const lastPage = clampLoginHistoryPage(page, fallbackTotal);
+          if (lastPage !== page) {
+            setPage(lastPage);
+            return;
+          }
+        }
+
+        lastTotal.current = data.totalCount;
+        setRows(data.rows);
+        setTotalCount(data.totalCount);
       })
       .catch((error) => {
         if (!live || error.name === 'AbortError') return;
@@ -111,7 +141,7 @@ export default function LoginHistoryPanel({ active = true }) {
       live = false;
       controller.abort();
     };
-  }, [isActive, applied, reloadKey]);
+  }, [isActive, applied, page, reloadKey]);
 
   function update(field, value) {
     setDraft((current) => ({ ...current, [field]: value }));
@@ -127,12 +157,14 @@ export default function LoginHistoryPanel({ active = true }) {
     setFormError('');
     // A new object, so re-applying the same values still refreshes the list.
     setApplied({ ...draft, search: draft.search.trim() });
+    setPage(1);
   }
 
   function handleClear() {
     setDraft(EMPTY_FILTERS);
     setFormError('');
     setApplied({ ...EMPTY_FILTERS });
+    setPage(1);
   }
 
   function handleExport() {
@@ -155,10 +187,11 @@ export default function LoginHistoryPanel({ active = true }) {
     if (!confirmPrune) return setConfirmPrune(true);
     setConfirmPrune(false); setPruning(true); setPruneError(false); setPruneMessage('');
     try {
-      const deleted = await pruneLoginHistory({ retainDays: Number(retainDays) });
+      const deleted = await pruneLoginHistory();
       setPruneMessage(
-        `Removed ${deleted} ${deleted === 1 ? 'row' : 'rows'} older than ${retainDays} days.`,
+        `Removed ${deleted} ${deleted === 1 ? 'row' : 'rows'} older than ${LOGIN_HISTORY_RETENTION_DAYS} days.`,
       );
+      setPage(1);
       setReloadKey((key) => key + 1);
     } catch (error) {
       if (import.meta.env.DEV) console.error('[LoginHistoryPanel]', error);
@@ -172,6 +205,11 @@ export default function LoginHistoryPanel({ active = true }) {
       setPruning(false);
     }
   }
+
+  const lastPage = Math.max(1, Math.ceil(totalCount / LOGIN_HISTORY_PAGE_SIZE));
+  const firstShown =
+    totalCount === 0 ? 0 : (page - 1) * LOGIN_HISTORY_PAGE_SIZE + 1;
+  const lastShown = Math.min(page * LOGIN_HISTORY_PAGE_SIZE, totalCount);
 
   return (
     <div className="login-history">
@@ -289,36 +327,31 @@ export default function LoginHistoryPanel({ active = true }) {
             disabled={!rows?.length}
             aria-describedby={exportNoteId}
           >
-            <Icon name="download" /> Export visible rows
+            <Icon name="download" /> Export this page
           </button>
           <p id={exportNoteId} className="login-history__note">
-            Exports the rows currently shown, with times in UTC.
+            Exports the rows on this page and the current filters, with times in UTC.
           </p>
         </div>
 
         <div className="login-history__retention">
-          <div className="field">
-            <label className="field__label" htmlFor={retentionId}>Prune rows older than</label>
-            <select
-              id={retentionId}
-              className="field__control"
-              value={retainDays}
-              onChange={(event) => {
-                setRetainDays(event.target.value); setConfirmPrune(false); setPruneMessage('');
-              }}
-            >
-              {[30, 90, 180, 365].map((days) => (
-                <option key={days} value={days}>{days} days</option>
-              ))}
-            </select>
-          </div>
-          <button type="button" className="btn btn--quiet" onClick={handlePrune} disabled={pruning}>
+          <p id={retentionId} className="login-history__note">
+            Login history is kept for {LOGIN_HISTORY_RETENTION_DAYS} days. Older
+            rows are removed automatically on the next sign-in.
+          </p>
+          <button
+            type="button"
+            className="btn btn--quiet"
+            onClick={handlePrune}
+            disabled={pruning}
+            aria-describedby={retentionId}
+          >
             <Icon name="delete" />
-            {pruning ? 'Pruning…' : confirmPrune ? 'Confirm prune' : 'Prune login history'}
+            {pruning ? 'Pruning…' : confirmPrune ? 'Confirm prune' : 'Prune expired rows'}
           </button>
           {confirmPrune && (
             <div className="login-history__confirm" role="alert">
-              Delete rows older than {retainDays} days? This cannot be undone.
+              Delete rows older than {LOGIN_HISTORY_RETENTION_DAYS} days? This cannot be undone.
               <button type="button" className="btn btn--quiet" onClick={() => setConfirmPrune(false)}>Cancel</button>
             </div>
           )}
@@ -356,99 +389,123 @@ export default function LoginHistoryPanel({ active = true }) {
           No sign-in activity matches these filters.
         </p>
       ) : (
-        <div className="login-history__table-wrap">
-          <div
-            className="login-history__table"
-            role="table"
-            aria-label="Login history, newest first"
-          >
-            <div className="login-history__head" role="rowgroup">
-              <div className="login-history__row" role="row">
-                <div
-                  role="columnheader"
-                  className="login-history__cell login-history__when"
-                >
-                  When
-                </div>
-                <div
-                  role="columnheader"
-                  className="login-history__cell login-history__account"
-                >
-                  Office or account
-                </div>
-                <div
-                  role="columnheader"
-                  className="login-history__cell login-history__role"
-                >
-                  Role
-                </div>
-                <div
-                  role="columnheader"
-                  className="login-history__cell login-history__status"
-                >
-                  Status
-                </div>
-                <div
-                  role="columnheader"
-                  className="login-history__cell login-history__device"
-                >
-                  Device
-                </div>
-              </div>
-            </div>
-            <div className="login-history__body" role="rowgroup">
-              {rows.map((row) => (
-                <div key={row.id} className="login-history__row" role="row">
+        <>
+          <div className="login-history__table-wrap">
+            <div
+              className="login-history__table"
+              role="table"
+              aria-label="Login history, newest first"
+            >
+              <div className="login-history__head" role="rowgroup">
+                <div className="login-history__row" role="row">
                   <div
-                    role="cell"
+                    role="columnheader"
                     className="login-history__cell login-history__when"
-                    data-label="When"
                   >
-                    <time dateTime={row.occurredAt}>
-                      {formatManilaTime(row.occurredAt)}
-                    </time>
+                    When
                   </div>
                   <div
-                    role="rowheader"
+                    role="columnheader"
                     className="login-history__cell login-history__account"
                   >
-                    {row.accountLabel}
+                    Office or account
                   </div>
                   <div
-                    role="cell"
+                    role="columnheader"
                     className="login-history__cell login-history__role"
-                    data-label="Role"
                   >
-                    <span className={`login-badge login-badge--${row.role}`}>
-                      {row.roleLabel}
-                    </span>
+                    Role
                   </div>
                   <div
-                    role="cell"
+                    role="columnheader"
                     className="login-history__cell login-history__status"
-                    data-label="Status"
                   >
-                    <span className={`login-badge login-badge--${row.status}`}>
-                      {row.statusLabel}
-                    </span>
-                    {row.failureLabel && (
-                      <span className="login-history__reason">
-                        {row.failureLabel}
-                      </span>
-                    )}
+                    Status
                   </div>
                   <div
-                    role="cell"
+                    role="columnheader"
                     className="login-history__cell login-history__device"
-                    data-label="Device"
                   >
-                    {row.deviceLabel}
+                    Device
                   </div>
                 </div>
-              ))}
+              </div>
+              <div className="login-history__body" role="rowgroup">
+                {rows.map((row) => (
+                  <div key={row.id} className="login-history__row" role="row">
+                    <div
+                      role="cell"
+                      className="login-history__cell login-history__when"
+                      data-label="When"
+                    >
+                      <time dateTime={row.occurredAt}>
+                        {formatManilaTime(row.occurredAt)}
+                      </time>
+                    </div>
+                    <div
+                      role="rowheader"
+                      className="login-history__cell login-history__account"
+                    >
+                      {row.accountLabel}
+                    </div>
+                    <div
+                      role="cell"
+                      className="login-history__cell login-history__role"
+                      data-label="Role"
+                    >
+                      <span className={`login-badge login-badge--${row.role}`}>
+                        {row.roleLabel}
+                      </span>
+                    </div>
+                    <div
+                      role="cell"
+                      className="login-history__cell login-history__status"
+                      data-label="Status"
+                    >
+                      <span className={`login-badge login-badge--${row.status}`}>
+                        {row.statusLabel}
+                      </span>
+                      {row.failureLabel && (
+                        <span className="login-history__reason">
+                          {row.failureLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      role="cell"
+                      className="login-history__cell login-history__device"
+                      data-label="Device"
+                    >
+                      {row.deviceLabel}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+
+          <nav className="pager" aria-label="Login history pages">
+            <button
+              type="button"
+              className="btn btn--quiet"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page <= 1}
+            >
+              <Icon name="arrow_back" size={17} />Previous
+            </button>
+            <span className="pager__status" role="status">
+              Showing {firstShown}–{lastShown} of {totalCount} · Page {page} of {lastPage}
+            </span>
+            <button
+              type="button"
+              className="btn btn--quiet"
+              onClick={() => setPage((current) => Math.min(lastPage, current + 1))}
+              disabled={page >= lastPage}
+            >
+              Next<Icon name="arrow_forward" size={17} />
+            </button>
+          </nav>
+        </>
       )}
     </div>
   );
