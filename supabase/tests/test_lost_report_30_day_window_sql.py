@@ -12,7 +12,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATION_SQL = ROOT / "supabase" / "migrations" / "20261203090000_lost_report_30_day_window.sql"
+# Found by name, not timestamp: the timestamp is renamed at merge time so the
+# migration sorts after anything that lands first (#215 review).
+_MATCHES = sorted((ROOT / "supabase" / "migrations").glob("*_lost_report_30_day_window.sql"))
+assert len(_MATCHES) == 1, f"expected one lost_report_30_day_window migration, found {_MATCHES}"
+MIGRATION_SQL = _MATCHES[0]
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
 CAMPUS_TODAY = "(now() at time zone 'asia/manila')::date"
 FUTURE = f"if p_date_lost > {CAMPUS_TODAY} then"

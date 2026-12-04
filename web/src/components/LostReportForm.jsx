@@ -39,6 +39,8 @@ export default function LostReportForm({ onReceiptChange }) {
   const [contactInfo, setContactInfo] = useState('');
   const [photo, setPhoto] = useState(null); // { file, url }
   const [error, setError] = useState('');
+  // The server refused the date (its campus clock can disagree with ours).
+  const [dateRejected, setDateRejected] = useState(false);
   const [status, setStatus] = useState('idle'); // 'idle' | 'submitting' | 'done'
   const [receipt, setReceipt] = useState(null); // { refCode, closeKey, usedPhoto }
   const [copyState, setCopyState] = useState('idle'); // 'idle' | 'copied' | 'fallback'
@@ -128,6 +130,7 @@ export default function LostReportForm({ onReceiptChange }) {
     }
 
     setError('');
+    setDateRejected(false);
     setStatus('submitting');
 
     const controller = new AbortController();
@@ -149,6 +152,12 @@ export default function LostReportForm({ onReceiptChange }) {
         return;
       if (import.meta.env.DEV) console.error('[LostReportForm]', submitError);
       setStatus('idle');
+      if (submitError.code === 'date') {
+        setDateRejected(true);
+        setError(submitError.message);
+        dateLostRef.current?.focus();
+        return;
+      }
       setError(ERROR_COPY[submitError.code] ?? ERROR_COPY.db);
     } finally {
       controllerRef.current = null;
@@ -346,12 +355,17 @@ export default function LostReportForm({ onReceiptChange }) {
           max={dateWindow.max}
           required
           value={dateLost}
-          aria-invalid={error && !dateLost ? 'true' : undefined}
+          aria-invalid={
+            error && (dateRejected || error === lostDateError(dateLost))
+              ? 'true'
+              : undefined
+          }
           aria-describedby={
             [dateHintId, error ? errorId : null].filter(Boolean).join(' ')
           }
           onChange={(event) => {
             setDateLost(event.target.value);
+            setDateRejected(false);
             if (error) setError('');
           }}
         />

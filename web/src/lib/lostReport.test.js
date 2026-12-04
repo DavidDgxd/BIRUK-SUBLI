@@ -33,6 +33,7 @@ import {
   staffLookupLostReport,
   submitLostReport,
   lostDateError,
+  lostDateRejection,
   lostDateWindow,
 } from './lostReport.js';
 
@@ -459,5 +460,45 @@ describe('lost date window (#189)', () => {
 
   it('asks for a date when none is chosen', () => {
     expect(lostDateError('', now)).toBe('Choose the date you lost it.');
+  });
+});
+
+describe('server-side date rejection (#215 review)', () => {
+  beforeEach(() => {
+    rpc.mockReset();
+    embedText.mockReset();
+    embedItemText.mockReset();
+    embedText.mockResolvedValue({ embedding: unitVector() });
+    embedItemText.mockResolvedValue({ embedding: unitVector(384) });
+  });
+
+  it('maps the RPC window rejections to the form copy', () => {
+    expect(
+      lostDateRejection({ code: '22023', message: 'The date cannot be more than 30 days ago.' }),
+    ).toBe('The date you lost it cannot be more than 30 days ago.');
+    expect(
+      lostDateRejection({ code: '22023', message: 'The date cannot be in the future.' }),
+    ).toBe('The date you lost it cannot be in the future.');
+  });
+
+  it('leaves other errors alone, including other 22023 checks', () => {
+    expect(lostDateRejection({ code: '22023', message: 'A description is required.' })).toBeNull();
+    expect(lostDateRejection({ code: '42501', message: 'The date cannot be in the future.' })).toBeNull();
+    expect(lostDateRejection(null)).toBeNull();
+  });
+
+  it('throws a date error instead of the generic save failure', async () => {
+    rpc.mockReturnValue(
+      rpcResult(null, { code: '22023', message: 'The date cannot be more than 30 days ago.' }),
+    );
+    await expect(submitLostReport(baseReport)).rejects.toMatchObject({
+      code: 'date',
+      message: 'The date you lost it cannot be more than 30 days ago.',
+    });
+  });
+
+  it('still reports any other database error as db', async () => {
+    rpc.mockReturnValue(rpcResult(null, { code: '22023', message: 'An embedding is required.' }));
+    await expect(submitLostReport(baseReport)).rejects.toMatchObject({ code: 'db' });
   });
 });
