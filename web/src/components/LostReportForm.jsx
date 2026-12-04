@@ -3,7 +3,13 @@ import { Link } from 'react-router-dom';
 import Icon from './Icon.jsx';
 import FieldLabel from './FieldLabel.jsx';
 import PhotoDropzone from './PhotoDropzone.jsx';
-import { submitLostReport, buildCloseLink } from '../lib/lostReport.js';
+import {
+  MAX_DAYS_AGO,
+  buildCloseLink,
+  lostDateError,
+  lostDateWindow,
+  submitLostReport,
+} from '../lib/lostReport.js';
 
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -19,14 +25,6 @@ const ERROR_COPY = {
   db: 'We could not save your report right now. Please try again.',
 };
 
-/** Local calendar date as YYYY-MM-DD, so the max is today in the citizen's timezone. */
-function todayIso() {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 10);
-}
-
 /*
  * Public lost-item report form. No account needed.
  *
@@ -37,10 +35,12 @@ function todayIso() {
 export default function LostReportForm({ onReceiptChange }) {
   const [description, setDescription] = useState('');
   const [areaRoute, setAreaRoute] = useState('');
-  const [dateLost, setDateLost] = useState(todayIso);
+  const [dateLost, setDateLost] = useState(() => lostDateWindow().max);
   const [contactInfo, setContactInfo] = useState('');
   const [photo, setPhoto] = useState(null); // { file, url }
   const [error, setError] = useState('');
+  // The server refused the date (its campus clock can disagree with ours).
+  const [dateRejected, setDateRejected] = useState(false);
   const [status, setStatus] = useState('idle'); // 'idle' | 'submitting' | 'done'
   const [receipt, setReceipt] = useState(null); // { refCode, closeKey, usedPhoto }
   const [copyState, setCopyState] = useState('idle'); // 'idle' | 'copied' | 'fallback'
@@ -57,7 +57,9 @@ export default function LostReportForm({ onReceiptChange }) {
   const descriptionHintId = useId();
   const areaId = useId();
   const areaHintId = useId();
+  const dateWindow = lostDateWindow();
   const dateId = useId();
+  const dateHintId = useId();
   const contactId = useId();
   const contactHintId = useId();
   const photoId = useId();
@@ -120,18 +122,15 @@ export default function LostReportForm({ onReceiptChange }) {
       areaRouteRef.current?.focus();
       return;
     }
-    if (!dateLost) {
-      setError('Choose the date you lost it.');
-      dateLostRef.current?.focus();
-      return;
-    }
-    if (dateLost > todayIso()) {
-      setError('The date you lost it cannot be in the future.');
+    const dateError = lostDateError(dateLost);
+    if (dateError) {
+      setError(dateError);
       dateLostRef.current?.focus();
       return;
     }
 
     setError('');
+    setDateRejected(false);
     setStatus('submitting');
 
     const controller = new AbortController();
@@ -153,6 +152,12 @@ export default function LostReportForm({ onReceiptChange }) {
         return;
       if (import.meta.env.DEV) console.error('[LostReportForm]', submitError);
       setStatus('idle');
+      if (submitError.code === 'date') {
+        setDateRejected(true);
+        setError(submitError.message);
+        dateLostRef.current?.focus();
+        return;
+      }
       setError(ERROR_COPY[submitError.code] ?? ERROR_COPY.db);
     } finally {
       controllerRef.current = null;
@@ -346,16 +351,27 @@ export default function LostReportForm({ onReceiptChange }) {
           ref={dateLostRef}
           className="field__control"
           type="date"
-          max={todayIso()}
+          min={dateWindow.min}
+          max={dateWindow.max}
           required
           value={dateLost}
-          aria-invalid={error && !dateLost ? 'true' : undefined}
-          aria-describedby={error ? errorId : undefined}
+          aria-invalid={
+            error && (dateRejected || error === lostDateError(dateLost))
+              ? 'true'
+              : undefined
+          }
+          aria-describedby={
+            [dateHintId, error ? errorId : null].filter(Boolean).join(' ')
+          }
           onChange={(event) => {
             setDateLost(event.target.value);
+            setDateRejected(false);
             if (error) setError('');
           }}
         />
+        <p className="field__hint" id={dateHintId}>
+          Within the last {MAX_DAYS_AGO} days.
+        </p>
       </div>
 
       <div className="field">

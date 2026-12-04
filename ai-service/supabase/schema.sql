@@ -2637,6 +2637,9 @@ begin
     if p_date_lost > (now() at time zone 'Asia/Manila')::date then
         raise exception 'The date cannot be in the future.' using errcode = '22023';
     end if;
+    if p_date_lost < (now() at time zone 'Asia/Manila')::date - 30 then
+        raise exception 'The date cannot be more than 30 days ago.' using errcode = '22023';
+    end if;
     if p_embedding is null then
         raise exception 'An embedding is required.' using errcode = '22023';
     end if;
