@@ -124,7 +124,7 @@ export default function StaffIntakeForm({
   const refCodeRef = useRef(null);
   const controllerRef = useRef(null);
   const captionControllerRef = useRef(null);
-  const descriptionValueRef = useRef('');
+  const titleValueRef = useRef('');
   const autoFilledCaptionRef = useRef('');
 
   const titleId = useId();
@@ -149,7 +149,7 @@ export default function StaffIntakeForm({
   const isCash = category === 'Cash';
   const suggestionApplied =
     captionSuggestion?.status === 'ready' &&
-    description.trim() === captionSuggestion.text.trim();
+    title.trim() === captionSuggestion.text.trim();
 
   function clearCashError(field) {
     setCashErrors((current) => {
@@ -164,17 +164,19 @@ export default function StaffIntakeForm({
     return () => URL.revokeObjectURL(photo.url);
   }, [photo]);
 
-  // Keep the latest description available to the async caption handler, which
-  // may finish after the staffer has started typing.
+  // Keep the latest title available to the async caption handler, which may
+  // finish after the staffer has started typing.
   useEffect(() => {
-    descriptionValueRef.current = description;
-  }, [description]);
+    titleValueRef.current = title;
+  }, [title]);
 
-  // US-5: offer a starting description from the photo. The photo may be a new
-  // file or one reused from a pending self-report (US-10); a reused photo is
+  // US-5 / #212: offer a starting Item Name from the photo. The photo may be a
+  // new file or one reused from a pending self-report (US-10); a reused photo is
   // fetched and posted to the caption endpoint. The suggestion only fills the
-  // private notes when they are empty (or still hold the previous suggestion),
-  // so a staffer's own words or prefilled report note are never overwritten.
+  // public Item Name when it is empty (or still holds the previous suggestion),
+  // so a staffer's own words or a prefilled report title are never overwritten.
+  // The private verification notes are never auto-filled — they stay the
+  // staffer's own record of the marks and condition.
   useEffect(() => {
     captionControllerRef.current?.abort();
 
@@ -182,9 +184,12 @@ export default function StaffIntakeForm({
     if (!source) {
       setCaptionSuggestion(null);
       setCaptionAccepted(false);
-      if (autoFilledCaptionRef.current) {
-        setDescription((current) =>
-          current.trim() === autoFilledCaptionRef.current ? '' : current,
+      // Capture the auto-filled text before clearing the ref: the state
+      // updater runs on a later render, when the ref no longer holds it.
+      const autoFilled = autoFilledCaptionRef.current;
+      if (autoFilled) {
+        setTitle((current) =>
+          current.trim() === autoFilled ? '' : current,
         );
         autoFilledCaptionRef.current = '';
       }
@@ -204,23 +209,25 @@ export default function StaffIntakeForm({
       .then((suggestion) => {
         if (controller.signal.aborted) return;
 
-        const text = truncateAtWordBoundary(suggestion?.caption, MAX_DESCRIPTION_LENGTH);
+        const text = truncateAtWordBoundary(
+          suggestion?.caption,
+          MAX_TITLE_LENGTH,
+        );
         if (!text) {
           // Both newly selected and reused (pending-report) photos surface the
-          // same error state so the staffer can retry or type the description.
+          // same error state so the staffer can retry or type the name.
           setCaptionSuggestion({
             status: 'error',
-            message:
-              'We could not read this photo. Write the description yourself.',
+            message: 'We could not read this photo. Write the item name yourself.',
           });
           return;
         }
 
-        const current = descriptionValueRef.current;
+        const current = titleValueRef.current;
         if (shouldApplyCaption(current, autoFilledCaptionRef.current)) {
           autoFilledCaptionRef.current = text;
-          descriptionValueRef.current = text;
-          setDescription(text);
+          titleValueRef.current = text;
+          setTitle(text);
         }
         setCaptionSuggestion({ status: 'ready', text, textTl: suggestion?.captionTl ?? null });
       })
@@ -233,7 +240,7 @@ export default function StaffIntakeForm({
         setCaptionSuggestion({
           status: 'error',
           message:
-            'We could not read this photo automatically. Write the description yourself.',
+            'We could not read this photo automatically. Write the item name yourself.',
         });
       })
       .finally(() => {
@@ -263,7 +270,7 @@ export default function StaffIntakeForm({
     const values = intakePrefillFromReport(prefillReport);
     captionControllerRef.current?.abort();
     autoFilledCaptionRef.current = '';
-    descriptionValueRef.current = values.description;
+    titleValueRef.current = values.title;
     setCaptionSuggestion(null);
     setCaptionAccepted(false);
     setCaptionAttempt(0);
@@ -313,20 +320,19 @@ export default function StaffIntakeForm({
   function applyCaptionSuggestion() {
     if (captionSuggestion?.status !== 'ready') return;
     autoFilledCaptionRef.current = captionSuggestion.text;
-    descriptionValueRef.current = captionSuggestion.text;
-    setDescription(captionSuggestion.text);
+    titleValueRef.current = captionSuggestion.text;
+    setTitle(captionSuggestion.text);
     setCaptionAccepted(true);
-    descriptionRef.current?.focus();
+    titleRef.current?.focus();
   }
 
   function dismissCaptionSuggestion() {
     captionControllerRef.current?.abort();
     setCaptionAccepted(false);
     setCaptionSuggestion(null);
-    if (autoFilledCaptionRef.current) {
-      setDescription((current) =>
-        current.trim() === autoFilledCaptionRef.current ? '' : current,
-      );
+    const autoFilled = autoFilledCaptionRef.current;
+    if (autoFilled) {
+      setTitle((current) => (current.trim() === autoFilled ? '' : current));
       autoFilledCaptionRef.current = '';
     }
   }
@@ -456,7 +462,7 @@ export default function StaffIntakeForm({
   function startAnother() {
     captionControllerRef.current?.abort();
     autoFilledCaptionRef.current = '';
-    descriptionValueRef.current = '';
+    titleValueRef.current = '';
     setCaptionSuggestion(null);
     setCaptionAccepted(false);
     setCaptionAttempt(0);
@@ -763,6 +769,7 @@ export default function StaffIntakeForm({
           aria-describedby={error ? `${titleHintId} ${errorId}` : titleHintId}
           aria-invalid={error && !title.trim() ? 'true' : undefined}
           onChange={(event) => {
+            titleValueRef.current = event.target.value;
             setTitle(event.target.value);
             if (error) setError('');
           }}
@@ -771,6 +778,66 @@ export default function StaffIntakeForm({
           Shown publicly. Keep it generic; put serial numbers and marks in the
           private notes.
         </p>
+        {photo && captionSuggestion && (
+          <div className="caption-suggestion" aria-live="polite">
+            <p className="caption-suggestion__label">
+              <Icon name="lightbulb" />
+              Suggested item name from the photo
+            </p>
+            {captionSuggestion.status === 'loading' && (
+              <p className="field__hint">Reading the photo…</p>
+            )}
+            {captionSuggestion.status === 'ready' && (
+              <>
+                <p className="caption-suggestion__text">
+                  {captionSuggestion.text}
+                </p>
+                {captionAccepted ? (
+                  <p className="field__hint">
+                    Suggestion accepted. Edit the item name if needed; the
+                    accepted caption is saved with the item.
+                  </p>
+                ) : suggestionApplied ? (
+                  <p className="field__hint">
+                    Suggested text is in the item name. Use this description to
+                    save it with the item, or edit the name yourself.
+                  </p>
+                ) : null}
+                {!captionAccepted && (
+                  <button
+                    type="button"
+                    className="btn btn--quiet"
+                    onClick={applyCaptionSuggestion}
+                  >
+                    <Icon name="check" />
+                    Use this description
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn--quiet"
+                  onClick={dismissCaptionSuggestion}
+                >
+                  <Icon name="close" />
+                  Dismiss
+                </button>
+              </>
+            )}
+            {captionSuggestion.status === 'error' && (
+              <>
+                <p className="field__hint">{captionSuggestion.message}</p>
+                <button
+                  type="button"
+                  className="btn btn--quiet"
+                  onClick={() => setCaptionAttempt((attempt) => attempt + 1)}
+                >
+                  <Icon name="refresh" />
+                  Try again
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="field">
@@ -847,7 +914,6 @@ export default function StaffIntakeForm({
           }
           aria-invalid={error && !description.trim() ? 'true' : undefined}
           onChange={(event) => {
-            descriptionValueRef.current = event.target.value;
             setDescription(event.target.value);
             if (error) setError('');
           }}
@@ -856,66 +922,6 @@ export default function StaffIntakeForm({
           Staff-only. Serial numbers, marks, contents and condition — what the
           desk checks a claim against.
         </p>
-        {photo && captionSuggestion && (
-          <div className="caption-suggestion" aria-live="polite">
-            <p className="caption-suggestion__label">
-              <Icon name="lightbulb" />
-              Suggested description from the photo
-            </p>
-            {captionSuggestion.status === 'loading' && (
-              <p className="field__hint">Reading the photo…</p>
-            )}
-            {captionSuggestion.status === 'ready' && (
-              <>
-                <p className="caption-suggestion__text">
-                  {captionSuggestion.text}
-                </p>
-                {captionAccepted ? (
-                  <p className="field__hint">
-                    Suggestion accepted. Edit the notes if needed; the accepted
-                    caption is saved with the item.
-                  </p>
-                ) : suggestionApplied ? (
-                  <p className="field__hint">
-                    Suggested text is in the notes. Use this description to
-                    save it with the item, or edit the notes yourself.
-                  </p>
-                ) : null}
-                {!captionAccepted && (
-                  <button
-                    type="button"
-                    className="btn btn--quiet"
-                    onClick={applyCaptionSuggestion}
-                  >
-                    <Icon name="check" />
-                    Use this description
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn--quiet"
-                  onClick={dismissCaptionSuggestion}
-                >
-                  <Icon name="close" />
-                  Dismiss
-                </button>
-              </>
-            )}
-            {captionSuggestion.status === 'error' && (
-              <>
-                <p className="field__hint">{captionSuggestion.message}</p>
-                <button
-                  type="button"
-                  className="btn btn--quiet"
-                  onClick={() => setCaptionAttempt((attempt) => attempt + 1)}
-                >
-                  <Icon name="refresh" />
-                  Try again
-                </button>
-              </>
-            )}
-          </div>
-        )}
       </div>
 
       <div className="field">

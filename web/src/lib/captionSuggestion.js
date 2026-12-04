@@ -1,9 +1,10 @@
 /*
- * Caption suggestion helpers for staff intake (US-5).
+ * Caption suggestion helpers for staff intake (US-5, #212).
  *
  * The photo to describe is either a newly selected file, or the photo reused
  * from a pending self-report the officer picked (US-10). In both cases the
- * caption is only a starting point for the private verification notes.
+ * caption is only a starting point for the public Item Name — the private
+ * verification notes are never auto-filled.
  */
 
 /** The photo to caption. A newly picked file wins over a reused report URL. */

@@ -111,10 +111,12 @@ If the AI service or the two-tower RPC is unavailable, the client falls back to 
 legacy CLIP text embedding with `match_items_hybrid`, then `match_items`. The page
 has loading, empty, error (with retry) and no-query states.
 
-US-5: the staff intake form sends a newly selected photo to `/caption/image`.
-The returned caption pre-fills the private verification notes when they are
-empty and is always shown as a suggestion the staffer can edit or re-apply. The
-raw caption is stored separately in `items.ai_caption`.
+US-5 / #212: the staff intake form sends a newly selected photo to
+`/caption/image`. The returned caption pre-fills the public **Item Name** when it
+is empty (or still holds the previous suggestion) and is always shown as a
+suggestion next to that field, which the staffer can edit or re-apply. The
+private verification notes are never auto-filled. The raw caption is stored
+separately in `items.ai_caption`.
 
 The color filter is prepended to the text before embedding, so it participates in
 the text tower.
