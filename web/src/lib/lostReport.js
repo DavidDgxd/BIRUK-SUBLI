@@ -72,6 +72,49 @@ async function embedItemTextOrNull(text, signal) {
   }
 }
 
+/** How many days back a lost date may be. Mirrors submit_lost_report (#189). */
+export const MAX_DAYS_AGO = 30;
+
+/** Local calendar date as YYYY-MM-DD, offset by whole days (negative = past). */
+function localIso(now, offsetDays) {
+  const date = new Date(now.getTime());
+  date.setDate(date.getDate() + offsetDays);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** The selectable lost-date range, inclusive at both ends: { min, max }. */
+export function lostDateWindow(now = new Date()) {
+  return { min: localIso(now, -MAX_DAYS_AGO), max: localIso(now, 0) };
+}
+
+/**
+ * The form's copy for a date submit_lost_report rejected (22023, "The date
+ * cannot ..."), or null for any other error. The browser and the campus clock
+ * can disagree on the edge days, so the server can still refuse a date the
+ * form accepted (#215 review).
+ */
+export function lostDateRejection(error) {
+  if (error?.code !== '22023') return null;
+  const message = String(error.message ?? '');
+  if (!message.startsWith('The date cannot')) return null;
+  return /future/i.test(message)
+    ? 'The date you lost it cannot be in the future.'
+    : `The date you lost it cannot be more than ${MAX_DAYS_AGO} days ago.`;
+}
+
+/** An error message for an out-of-range lost date, or '' when it is allowed. */
+export function lostDateError(dateLost, now = new Date()) {
+  if (!dateLost) return 'Choose the date you lost it.';
+  const { min, max } = lostDateWindow(now);
+  if (dateLost > max) return 'The date you lost it cannot be in the future.';
+  if (dateLost < min) {
+    return `The date you lost it cannot be more than ${MAX_DAYS_AGO} days ago.`;
+  }
+  return '';
+}
+
 /**
  * Embeds the description and the optional photo concurrently, averages the
  * vectors for the legacy combined column, and stores the report with the
@@ -115,7 +158,11 @@ export async function submitLostReport({
   if (signal) query = query.abortSignal(signal);
 
   const { data, error } = await query;
-  if (error) throw new SearchError('db', error.message);
+  if (error) {
+    const dateCopy = lostDateRejection(error);
+    if (dateCopy) throw new SearchError('date', dateCopy);
+    throw new SearchError('db', error.message);
+  }
 
   const receipt = receiptRow(data);
   if (!receipt?.ref_code) {

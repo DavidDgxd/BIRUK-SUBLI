@@ -111,10 +111,14 @@ If the AI service or the two-tower RPC is unavailable, the client falls back to 
 legacy CLIP text embedding with `match_items_hybrid`, then `match_items`. The page
 has loading, empty, error (with retry) and no-query states.
 
-US-5: the staff intake form sends a newly selected photo to `/caption/image`.
-The returned caption pre-fills the private verification notes when they are
-empty and is always shown as a suggestion the staffer can edit or re-apply. The
-raw caption is stored separately in `items.ai_caption`.
+US-5 / #212: the staff intake form sends a newly selected photo to
+`/caption/image`. The returned caption pre-fills the public **Item Name** when it
+is empty (or still holds the previous suggestion) and is always shown as a
+suggestion next to that field, which the staffer can edit or re-apply. The
+private verification notes are never auto-filled. The full caption is stored
+separately in `items.ai_caption` — the Item Name is capped at
+`MAX_TITLE_LENGTH`, but the untruncated caption is what reaches `ai_caption` and
+the announcement draft.
 
 The color filter is prepended to the text before embedding, so it participates in
 the text tower.
@@ -137,13 +141,13 @@ shared.
 |---|---|
 | `/` | Landing page (built) |
 | `/search` | Search results (built) |
-| `/items/:id` | Public item details with counter, hours and collection checklist (built) |
+| `/items/:id` | Public item details with counter, hours and collection checklist; the holding office also sees the private verification notes (#205) (built) |
 | `/report/lost` | Lost-item report form (built) |
 | `/report/found` | Found-item report form (built) |
 | `/offices` | Public drop-off office directory (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
-| `/staff/items` | Items currently held by the signed-in office (built) |
+| `/staff/items` | Items currently held by the signed-in office, with their private verification notes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |
@@ -219,7 +223,7 @@ office looks the report up and closes it from the counter panel on
 
 There is no public `/close-report` route, no close link and no `close_key`
 column. The US-33 public self-close RPC `close_lost_report_by_key` was dropped
-by `supabase/migrations/20261203010000_issue193_retire_public_close.sql`, which
+by `supabase/migrations/20261204120000_issue193_retire_public_close.sql`, which
 also removes the `close_key` column. Only the staff RPCs write `closed_by` now;
 the `'self'` value stays valid in the check so pre-#193 rows keep their original
 attribution instead of being rewritten. An

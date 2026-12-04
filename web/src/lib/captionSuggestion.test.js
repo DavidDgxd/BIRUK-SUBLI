@@ -28,7 +28,7 @@ describe('captionSource', () => {
 });
 
 describe('shouldApplyCaption', () => {
-  it('fills empty or whitespace-only notes', () => {
+  it('fills an empty or whitespace-only Item Name', () => {
     expect(shouldApplyCaption('', '')).toBe(true);
     expect(shouldApplyCaption('   ', 'A black umbrella.')).toBe(true);
   });
@@ -39,8 +39,8 @@ describe('shouldApplyCaption', () => {
     );
   });
 
-  it('never overwrites notes the staffer typed or the report prefilled', () => {
-    expect(shouldApplyCaption('Serial number 1234 on the handle.', '')).toBe(
+  it('never overwrites an Item Name the staffer typed or the report prefilled', () => {
+    expect(shouldApplyCaption('Black wallet with a torn lining', '')).toBe(
       false,
     );
     expect(
@@ -74,13 +74,25 @@ describe('captionForSubmission', () => {
     expect(captionForSubmission(ready, true)).toBe('A black umbrella.');
   });
 
+  it('submits the full caption, not the Item Name truncation', () => {
+    const long = {
+      status: 'ready',
+      text: 'A long caption cut for the name field',
+      fullText: 'A long caption cut for the name field, continuing at length.',
+    };
+
+    expect(captionForSubmission(long, true)).toBe(
+      'A long caption cut for the name field, continuing at length.',
+    );
+  });
+
   it('does not submit a suggestion the staffer ignored', () => {
     expect(captionForSubmission(ready, false)).toBeNull();
   });
 
-  // "Accept, then edit the notes" is covered by the staff-intake-reused-caption
+  // "Accept, then edit the name" is covered by the staff-intake-reused-caption
   // e2e, which submits the form and asserts p_ai_caption stays the accepted
-  // suggestion while p_description carries the edit.
+  // suggestion while p_title carries the edit.
 
   it('does not submit after the suggestion is dismissed', () => {
     expect(captionForSubmission(null, false)).toBeNull();

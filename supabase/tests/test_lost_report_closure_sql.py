@@ -23,7 +23,7 @@ TWO_TOWER_SQL = (
 # Issue #193 retires the public self-close path: drops the close RPC and column
 # and returns only ref_code from submission.
 RETIRE_SQL = (
-    ROOT / "supabase" / "migrations" / "20261203010000_issue193_retire_public_close.sql"
+    ROOT / "supabase" / "migrations" / "20261204120000_issue193_retire_public_close.sql"
 )
 # US-34 adds 'paid_to_finder' to the same custody exclusion list.
 US34_SEARCH_SQL = (
