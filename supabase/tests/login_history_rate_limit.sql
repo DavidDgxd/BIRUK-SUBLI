@@ -35,7 +35,7 @@ create table public.offices (
 \ir ../migrations/20261129170000_login_history_bucketed_rate_limit.sql
 \ir ../migrations/20261130010000_login_history_prune_audit.sql
 \ir ../migrations/20261130030000_login_attempt_ip_first_buckets.sql
-\ir ../migrations/20261204120000_login_history_retention_pagination.sql
+\ir ../migrations/20261204121000_login_history_retention_pagination.sql
 
 create function pg_temp.from_ip(p_header text) returns void language sql as $$
     select set_config('request.headers',

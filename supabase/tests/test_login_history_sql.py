@@ -43,7 +43,7 @@ def body(sql, name):
 
 BASE = read(MIGRATIONS / "20261126120000_us37_login_history.sql")
 PAGINATION = read(
-    MIGRATIONS / "20261204120000_login_history_retention_pagination.sql"
+    MIGRATIONS / "20261204121000_login_history_retention_pagination.sql"
 )
 PRUNE_AUDIT = read(MIGRATIONS / "20261130010000_login_history_prune_audit.sql")
 BUCKETED = read(MIGRATIONS / "20261129170000_login_history_bucketed_rate_limit.sql")
@@ -501,6 +501,15 @@ class RetentionRpc(unittest.TestCase):
                 "after insert on public.login_history for each statement "
                 "execute function public.prune_login_history_retention()",
                 sql,
+            )
+            revoke = sql[
+                sql.index(
+                    "revoke all on function "
+                    "public.prune_login_history_retention"
+                ):
+            ].split(";", 1)[0]
+            self.assertIn(
+                "from public, anon, authenticated, service_role", revoke
             )
 
     def test_prune_audit_table_is_private(self):

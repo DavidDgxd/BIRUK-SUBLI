@@ -59,6 +59,8 @@ create or replace function public.mask_public_image_similarity(
 ) returns float language sql as $$ select 0::float $$;
 create or replace function public.search_tokens(q text) returns text[]
 language sql as $$ select '{}'::text[] $$;
+create or replace function public.prune_login_history_retention()
+returns trigger language plpgsql as $$ begin return null; end $$;
 
 -- Stand-ins for client-callable RPCs that must keep their grants.
 create or replace function public.match_items(
@@ -80,6 +82,9 @@ grant execute on function public.get_item_public(uuid)
 
 \ir ../migrations/20261129200000_revoke_internal_helper_execute.sql
 
+revoke all on function public.prune_login_history_retention()
+    from public, anon, authenticated, service_role;
+
 do $$
 declare
     v_helper text;
@@ -96,7 +101,8 @@ declare
         'public.mask_public_search_text(text, text, boolean)',
         'public.mask_public_similarity(float, text, boolean)',
         'public.mask_public_image_similarity(float, text, boolean)',
-        'public.search_tokens(text)'
+        'public.search_tokens(text)',
+        'public.prune_login_history_retention()'
     ];
 begin
     foreach v_helper in array v_helpers loop
