@@ -297,3 +297,14 @@ test.describe('lost report date window (#189)', () => {
     await expect(date).not.toHaveAttribute('aria-invalid', 'true');
   });
 });
+
+test.describe('lost report contact hint (#193)', () => {
+  test('the contact field tells reporters what happens if they leave it empty', async ({
+    page,
+  }) => {
+    await openRoute(page, '/report/lost');
+    await expect(page.getByLabel('Contact information')).toHaveAccessibleDescription(
+      /If you leave this empty, we can.t contact you\. Check the search yourself, or ask at the counter with your LR- reference code\./,
+    );
+  });
+});

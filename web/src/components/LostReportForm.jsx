@@ -321,7 +321,9 @@ export default function LostReportForm({ onReceiptChange }) {
         />
         <p className="field__hint" id={contactHintId}>
           Only counter staff can see this. It is used to reach you if your item
-          turns up.
+          turns up. If you leave this empty, we can&rsquo;t contact you. Check
+          the search yourself, or ask at the counter with your LR- reference
+          code.
         </p>
       </div>
 
