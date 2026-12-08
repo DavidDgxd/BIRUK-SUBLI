@@ -487,11 +487,11 @@ describe('US-39 terms acceptance', () => {
   });
 
   it('sends the accepted terms version with the intake', async () => {
-    await submitStaffCustody({ ...CUSTODY, termsVersion: '2026-12-04' });
+    await submitStaffCustody({ ...CUSTODY, termsVersion: '2026-12-08' });
 
     expect(rpc).toHaveBeenCalledWith(
       'submit_staff_custody',
-      expect.objectContaining({ p_terms_version: '2026-12-04' }),
+      expect.objectContaining({ p_terms_version: '2026-12-08' }),
     );
   });
 

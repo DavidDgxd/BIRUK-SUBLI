@@ -1,4 +1,4 @@
-import { test, expect, openRoute } from './fixtures.js';
+import { test, expect, openRoute, acceptIntakeTerms } from './fixtures.js';
 
 /*
  * US-16: possible lost-item matches on the custody receipt.
@@ -82,6 +82,7 @@ async function completeIntake(page) {
   await page
     .getByLabel('Private verification notes')
     .fill('Wooden handle, small tear near the canopy.');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
   await expect(
     page.getByRole('heading', { name: 'Item taken into custody' }),

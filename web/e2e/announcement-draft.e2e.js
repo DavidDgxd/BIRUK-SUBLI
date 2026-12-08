@@ -1,4 +1,4 @@
-import { test, expect, openRoute } from './fixtures.js';
+import { test, expect, openRoute, acceptIntakeTerms } from './fixtures.js';
 
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -53,6 +53,7 @@ test('drafts, edits and copies a public announcement without private notes', asy
   await page
     .getByLabel('Private verification notes')
     .fill('Serial 991287 on the inner flap. Contains a bus card and PHP 500.');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   await expect(
@@ -155,6 +156,7 @@ test('copies the photo separately as a PNG for Facebook', async ({ page }) => {
   await page
     .getByLabel('Private verification notes')
     .fill('Serial 991287 on the inner flap.');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
   await expect(
     page.getByRole('heading', { name: 'Announcement draft' }),
@@ -213,6 +215,7 @@ test('posts Documents / IDs without the photo, title or caption (#106)', async (
   await page
     .getByLabel('Private verification notes')
     .fill('Student ID, name and number visible.');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   const draft = page.getByRole('region', { name: 'Announcement draft' });

@@ -1,4 +1,4 @@
-import { test, expect, openRoute } from './fixtures.js';
+import { test, expect, openRoute, acceptIntakeTerms } from './fixtures.js';
 
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -114,6 +114,7 @@ test.describe('staff intake reused-photo caption', () => {
     await expect(notes).toHaveValue(REPORT.short_note);
 
     await fillRequiredFields(page);
+    await acceptIntakeTerms(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
 
     await expect(page.getByText('BS-0201')).toBeVisible();
@@ -186,6 +187,7 @@ test.describe('staff intake reused-photo caption', () => {
     await expect(page.getByLabel('Item Name')).toHaveValue(suggestion);
 
     await fillRequiredFields(page);
+    await acceptIntakeTerms(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
 
     await expect(page.getByText('BS-0201')).toBeVisible();
@@ -225,6 +227,7 @@ test.describe('staff intake reused-photo caption', () => {
     ).toBeVisible();
 
     await fillRequiredFields(page);
+    await acceptIntakeTerms(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
 
     await expect(page.getByText('BS-0201')).toBeVisible();
@@ -259,6 +262,7 @@ test.describe('staff intake reused-photo caption', () => {
     await expect(page.locator('.caption-suggestion')).toHaveCount(0);
 
     await fillRequiredFields(page);
+    await acceptIntakeTerms(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
 
     await expect(page.getByText('BS-0201')).toBeVisible();
@@ -299,6 +303,7 @@ test.describe('staff intake reused-photo caption', () => {
     await expect(itemName).toHaveValue(editedName);
 
     await fillRequiredFields(page);
+    await acceptIntakeTerms(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
 
     await expect(page.getByText('BS-0201')).toBeVisible();

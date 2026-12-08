@@ -13,13 +13,14 @@ test('shows the terms, their version and the last-updated date', async ({
   });
   await expect(heading).toBeVisible();
   await expect(heading).toBeFocused();
-  await expect(page.getByText(/Version 2026-12-04/)).toBeVisible();
-  await expect(page.getByText(/Last updated 4 December 2026/)).toBeVisible();
+  await expect(page.getByText(/Version 2026-12-08/)).toBeVisible();
+  await expect(page.getByText(/Last updated 8 December 2026/)).toBeVisible();
 
   for (const section of [
     'What we collect',
     'Who can see it',
     'How long we keep it',
+    'Cash',
     'How items are handled and released',
     'If these terms change',
   ]) {
@@ -27,7 +28,27 @@ test('shows the terms, their version and the last-updated date', async ({
   }
 
   await expect(page.getByText(/private verification notes/i)).toBeVisible();
-  await expect(page.getByText(/cash is handled under/i)).toBeVisible();
+  await expect(page.getByText(/office that receives it/i)).toBeVisible();
+  await expect(
+    page.getByText(/name of the staff member who received or released/i),
+  ).toBeVisible();
+  await expect(page.getByText(/category and photos/i)).toBeVisible();
+
+  await expect(page.getByText(/30 days/)).toBeVisible();
+  await expect(page.getByText(/90 days/)).toBeVisible();
+  await expect(
+    page.getByText(/Office Circular D_SEC No\. 05/),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/donated, recycled or disposed of/i).first(),
+  ).toBeVisible();
+
+  await expect(page.getByText(/no minimum cash amount/i)).toBeVisible();
+  await expect(page.getByText(/₱1,000 or more/)).toBeVisible();
+  await expect(page.getByText(/Civil Code, Art\. 719/)).toBeVisible();
+  await expect(page.getByText(/one-tenth \(1\/10\)/)).toBeVisible();
+  await expect(page.getByText(/Civil Code, Art\. 720/)).toBeVisible();
+  await expect(page.getByText(/₱500/)).toHaveCount(0);
 });
 
 test('passes axe and links to the office directory', async ({ page }) => {

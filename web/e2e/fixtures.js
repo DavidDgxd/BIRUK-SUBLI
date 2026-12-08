@@ -30,6 +30,16 @@ export const OFFICE = {
   created_at: '2026-10-01T00:00:00Z',
 };
 
+/* US-39: every staff intake records the terms version, so success paths must
+ * tick the required acknowledgement first. */
+export async function acceptIntakeTerms(page) {
+  await page
+    .getByRole('checkbox', {
+      name: /I have read and accept the terms and handling rules/i,
+    })
+    .check();
+}
+
 const USERS = {
   office: {
     id: 'user-office',
