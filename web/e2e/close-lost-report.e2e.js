@@ -1,8 +1,5 @@
 import { test, expect, openRoute } from './fixtures.js';
 
-const CLOSE_MESSAGE = 'Report not found or invalid close link.';
-const RETRY_MESSAGE = 'Unable to reach the server right now. Please try again.';
-
 /**
  * Answer one Supabase RPC before the fixture's catch-all sees it, recording the
  * exact JSON body so a test can assert what the app sent, not just how often.
@@ -26,16 +23,12 @@ function ok(json) {
   return { json };
 }
 
-function failure(code, message, status = 400) {
-  return { status, json: { code, message } };
-}
-
 test.describe('lost report submission receipt', () => {
-  test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
-
-  test('shows the reference code and copies the private close link', async ({
+  test('shows only the reference code and counter guidance, with no close link', async ({
     page,
   }) => {
+    // A server that predates #193 still returns a close_key. The client must
+    // ignore it, so the assertions below guard against it ever rendering.
     const calls = await mockRpc(page, 'submit_lost_report', () =>
       ok([{ ref_code: 'LR-0100', close_key: 'secret-close-key' }]),
     );
@@ -47,17 +40,32 @@ test.describe('lost report submission receipt', () => {
       .fill('Session Road');
     await page.locator('form [type=submit]').click();
 
-    await expect(
-      page.getByRole('heading', { name: 'Save your reference code' }),
-    ).toBeVisible();
+    const heading = page.getByRole('heading', {
+      name: 'Save your reference code',
+    });
+    await expect(heading).toBeVisible();
+    // The confirmation is announced and focusable via aria-labelledby.
+    const panel = page.locator('.receipt-panel');
+    await expect(panel).toHaveAttribute('role', 'status');
+    await expect(panel).toHaveAttribute('aria-labelledby', /.+/);
     await expect(page.locator('.receipt')).toHaveText('LR-0100');
+    await expect(page.locator('.receipt')).toBeFocused();
+    await expect(
+      page.getByText(/quote it at the Security Office counter/i),
+    ).toBeVisible();
 
-    const closeLink = page.getByLabel('Private close link');
-    await expect(closeLink).toHaveValue(
-      /\/close-report\?ref=LR-0100&key=secret-close-key$/,
-    );
-    await expect(page.getByText(/shown only once/i)).toBeVisible();
+    // Issue #193: no private close link, copy button, warning or key value.
+    await expect(page.getByLabel('Private close link')).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: /close link/i }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/shown only once/i)).toHaveCount(0);
+    const body = await page.locator('.receipt-panel').innerText();
+    expect(body).not.toContain('/close-report');
+    expect(body).not.toContain('secret-close-key');
+    expect(body).not.toMatch(/close_key/i);
 
+    // The client must not receive or send a close key either.
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       p_description: 'Blue backpack with a logo',
@@ -67,23 +75,13 @@ test.describe('lost report submission receipt', () => {
     });
     expect(calls[0].p_date_lost).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(calls[0].p_embedding).toHaveLength(512);
-
-    await page.getByRole('button', { name: 'Copy close link' }).click();
-    await expect(page.getByRole('button', { name: 'Copied!' })).toBeVisible();
-    await expect(
-      page.getByText('Private close link copied.'),
-    ).toBeVisible();
-
-    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clipboard).toContain('/close-report?ref=LR-0100&key=secret-close-key');
+    expect(Object.keys(calls[0]).some((key) => /close/i.test(key))).toBe(false);
   });
 
   test('offers a single Home action and returns to the landing page', async ({
     page,
   }) => {
-    await mockRpc(page, 'submit_lost_report', () =>
-      ok([{ ref_code: 'LR-0100', close_key: 'secret-close-key' }]),
-    );
+    await mockRpc(page, 'submit_lost_report', () => ok([{ ref_code: 'LR-0100' }]));
 
     await openRoute(page, '/report/lost');
     await page.getByLabel('What did you lose?').fill('Blue backpack');
@@ -101,177 +99,39 @@ test.describe('lost report submission receipt', () => {
       page.getByRole('heading', { name: 'Find what you lost.' }),
     ).toBeVisible();
   });
-
-  test('selects the link when the clipboard is blocked', async ({ page }) => {
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: {
-          writeText: () => Promise.reject(new Error('clipboard blocked')),
-          readText: () => Promise.resolve(''),
-        },
-      });
-    });
-    await mockRpc(page, 'submit_lost_report', () =>
-      ok([{ ref_code: 'LR-0100', close_key: 'secret-close-key' }]),
-    );
-
-    await openRoute(page, '/report/lost');
-    await page.getByLabel('What did you lose?').fill('Blue backpack');
-    await page.getByLabel('Where do you think you lost it?').fill('Session Road');
-    await page.locator('form [type=submit]').click();
-
-    await page.getByRole('button', { name: 'Copy close link' }).click();
-
-    await expect(
-      page.getByText(/Copy is blocked here.*Ctrl\+C/),
-    ).toBeVisible();
-    const closeLink = page.getByLabel('Private close link');
-    await expect(closeLink).toBeFocused();
-    const [start, end, length] = await closeLink.evaluate((input) => [
-      input.selectionStart,
-      input.selectionEnd,
-      input.value.length,
-    ]);
-    expect([start, end]).toEqual([0, length]);
-  });
 });
 
-test.describe('public self-close page', () => {
-  test('never closes on load and sends both secrets only after confirmation', async ({
+test.describe('public self-close page is retired', () => {
+  test('a legacy close link no longer renders a close form or calls a close RPC', async ({
     page,
   }) => {
-    const calls = await mockRpc(page, 'close_lost_report_by_key', () =>
-      ok([
-        {
-          ref_code: 'LR-0100',
-          status: 'closed',
-          closed_at: '2026-11-15T08:00:00Z',
-        },
-      ]),
-    );
+    const closeCalls = [];
+    await page.route('**/rest/v1/rpc/close_lost_report_by_key', async (route) => {
+      closeCalls.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'PGRST202', message: 'Not found' }),
+      });
+    });
 
     await openRoute(page, '/close-report?ref=LR-0100&key=secret-close-key');
 
+    // The route is gone, so the catch-all shows "Page not found". No close
+    // form, heading or confirmation exists.
+    await expect(
+      page.getByRole('heading', { name: 'Page not found' }),
+    ).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'Close your lost report' }),
-    ).toBeVisible();
-    await expect(page.getByLabel('Reference code')).toHaveValue('LR-0100');
-    await expect(page.getByLabel('Private close key')).toHaveValue(
-      'secret-close-key',
-    );
-    expect(calls).toHaveLength(0);
-
-    await page.getByRole('button', { name: 'Confirm Close Report' }).click();
-
+    ).toHaveCount(0);
+    await expect(page.getByLabel('Private close key')).toHaveCount(0);
     await expect(
-      page.getByRole('heading', { name: 'Report closed' }),
-    ).toBeVisible();
-    await expect(page.getByText(/Offices will no longer match/i)).toBeVisible();
-    expect(calls).toEqual([
-      { p_ref_code: 'LR-0100', p_close_key: 'secret-close-key' },
-    ]);
-  });
+      page.getByRole('button', { name: 'Confirm Close Report' }),
+    ).toHaveCount(0);
 
-  test('is idempotent when the report was already closed', async ({ page }) => {
-    const calls = await mockRpc(page, 'close_lost_report_by_key', () =>
-      ok([
-        {
-          ref_code: 'LR-0100',
-          status: 'closed',
-          closed_at: '2026-11-01T00:00:00Z',
-        },
-      ]),
-    );
-
-    await openRoute(page, '/close-report?ref=LR-0100&key=secret-close-key');
-    await page.getByRole('button', { name: 'Confirm Close Report' }).click();
-
-    await expect(
-      page.getByRole('heading', { name: 'Report closed' }),
-    ).toBeVisible();
-    await expect(
-      page.getByText('Opening this link again will not change anything.'),
-    ).toBeVisible();
-    // No error and no second write: the RPC returned the existing closure.
-    await expect(page.locator('.form-error')).toHaveCount(0);
-    expect(calls).toHaveLength(1);
-  });
-
-  test('shows the identical error for a wrong key, a missing key and an unknown ref', async ({
-    page,
-  }) => {
-    const calls = await mockRpc(page, 'close_lost_report_by_key', () =>
-      failure('P0002', CLOSE_MESSAGE),
-    );
-
-    const messages = [];
-
-    await openRoute(page, '/close-report?ref=LR-0100&key=wrong-key');
-    await page.getByRole('button', { name: 'Confirm Close Report' }).click();
-    await expect(page.locator('.form-error')).toBeVisible();
-    messages.push((await page.locator('.form-error').innerText()).trim());
-
-    await openRoute(page, '/close-report?ref=LR-9999&key=any-key');
-    await page.getByRole('button', { name: 'Confirm Close Report' }).click();
-    await expect(page.locator('.form-error')).toBeVisible();
-    messages.push((await page.locator('.form-error').innerText()).trim());
-
-    // Missing key: the page refuses before touching the network.
-    await openRoute(page, '/close-report?ref=LR-0100');
-    await page.getByRole('button', { name: 'Confirm Close Report' }).click();
-    await expect(page.locator('.form-error')).toBeVisible();
-    messages.push((await page.locator('.form-error').innerText()).trim());
-
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toEqual({
-      p_ref_code: 'LR-0100',
-      p_close_key: 'wrong-key',
-    });
-    expect(messages[0]).toBe(CLOSE_MESSAGE);
-    expect(new Set(messages).size).toBe(1);
-  });
-
-  test('moves focus to the error alert on the first failure', async ({
-    page,
-  }) => {
-    await mockRpc(page, 'close_lost_report_by_key', () =>
-      failure('P0002', CLOSE_MESSAGE),
-    );
-
-    await openRoute(page, '/close-report?ref=LR-0100&key=wrong-key');
-    await page.getByRole('button', { name: 'Confirm Close Report' }).click();
-
-    const alert = page.getByRole('alert');
-    await expect(alert).toBeVisible();
-    await expect(alert).toBeFocused();
-    await expect(alert).toHaveText(CLOSE_MESSAGE);
-
-    // The inputs point at the alert so a screen reader reads it with the field.
-    await expect(page.getByLabel('Reference code')).toHaveAttribute(
-      'aria-describedby',
-      /.+/,
-    );
-    await expect(page.getByLabel('Reference code')).toHaveAttribute(
-      'aria-invalid',
-      'true',
-    );
-  });
-
-  test('offers a retry instead of calling an outage an invalid link', async ({
-    page,
-  }) => {
-    await mockRpc(page, 'close_lost_report_by_key', () =>
-      failure('500', 'Internal Server Error', 500),
-    );
-
-    await openRoute(page, '/close-report?ref=LR-0100&key=secret-close-key');
-    await page.getByRole('button', { name: 'Confirm Close Report' }).click();
-
-    const alert = page.getByRole('alert');
-    await expect(alert).toBeVisible();
-    await expect(alert).toHaveText(RETRY_MESSAGE);
-    await expect(alert).not.toHaveText(CLOSE_MESSAGE);
+    // Loading an old link must never close anything.
+    expect(closeCalls).toHaveLength(0);
   });
 });
 

@@ -9,9 +9,11 @@
  * value. Cash and Documents / IDs are announced by category, without the
  * photo or caption, matching public browse and search (#106): a cash photo
  * shows what the claimant must describe, and a document shows the owner's
- * name, ID number and face.
+ * name, ID number and face. Perishable / Food drafts add the short holding
+ * notice so a reader knows it will not stay at the counter (#198).
  */
 
+import { isPerishableCategory, normalizeCategory } from './categories.js';
 import { isCashItem, isDocumentCategory } from './publicMasking.js';
 
 /* The Filipino caption is machine-translated, so the markers include the
@@ -68,6 +70,8 @@ const TEMPLATES = {
     heading: (p, t, c, d) => c ? `Found cash at ${p}` : d ? `Found a document or ID at ${p}` : `Found item at ${p}${t ? `: ${t}` : ''}`,
     caption: (c, d) => c ? 'Cash has been handed in. Please describe it at the counter.' : d ? 'A document or ID has been handed in. Please describe it at the counter.' : 'See the photo for details.',
     category: (v) => `Category: ${v}`,
+    perishable: () =>
+      'Perishable item: it is held only until the counter closes today.',
     hours: (v) => `Counter hours: ${v}`,
     closing: (p) => `If this belongs to you, visit ${p} and describe the item at the counter. Bring a valid ID.`,
   },
@@ -76,6 +80,8 @@ const TEMPLATES = {
     heading: (p, t, c, d) => c ? `May nakitang pera sa ${p}` : d ? `May nakitang dokumento o ID sa ${p}` : `May nakitang bagay sa ${p}${t ? `: ${t}` : ''}`,
     caption: (c, d) => c ? 'May isinuling pera. Pakilarawan ito sa counter.' : d ? 'May isinuling dokumento o ID. Pakilarawan ito sa counter.' : 'Tingnan ang larawan para sa detalye.',
     category: (v) => `Kategorya: ${v}`,
+    perishable: () =>
+      'Mabilis masirang bagay: itatabi lamang ito hanggang sa magsara ang counter ngayong araw.',
     hours: (v) => `Oras ng counter: ${v}`,
     closing: (p) => `Kung ito ay sa iyo, pumunta sa ${p} at ilarawan ang bagay sa counter. Magdala ng valid ID.`,
   },
@@ -96,11 +102,13 @@ export function buildAnnouncementDraft({
   const cleanOffice = sanitizeAnnouncementText(officeName, { maxLength: 100 });
   const cash = isCashItem({ category, isCash });
   const isDocument = !cash && isDocumentCategory(category);
+  const perishable = !cash && !isDocument && isPerishableCategory(category);
   // Cash and document headings never print the title; it only decides below
   // whether there is anything to post at all.
   const cleanTitle = sanitizeAnnouncementText(title, { maxLength: 120 });
-  const cleanCategory =
-    sanitizeAnnouncementText(category, { maxLength: 40 }) || 'General';
+  const cleanCategory = normalizeCategory(
+    sanitizeAnnouncementText(category, { maxLength: 40 }) || 'General',
+  );
   const cleanCaption = cash || isDocument
     ? ''
     : sanitizeAnnouncementText(isFilipino ? aiCaptionTl : aiCaption);
@@ -111,6 +119,7 @@ export function buildAnnouncementDraft({
   const tail = [
     '',
     template.category(cleanCategory),
+    ...(perishable ? [template.perishable()] : []),
     ...(cleanHours ? [template.hours(cleanHours)] : []),
     '',
     template.closing(place),

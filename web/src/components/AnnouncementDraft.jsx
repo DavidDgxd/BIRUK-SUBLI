@@ -14,7 +14,7 @@ import {
 } from '../lib/announcementDraft.js';
 
 const CAPTION_WARNING =
-  'We could not read the photo. The draft uses the Item Name only — add any public details you want to include.';
+  'We could not read the photo. The draft uses the item name only. Add any public details you want to include.';
 
 /* Facebook only accepts PNG from a paste, so the preview photo is re-encoded
  * once up front instead of at click time. */
@@ -42,7 +42,7 @@ const buildFor = (item, caption) => {
     : { phase: 'empty', en: '', tl: '' };
 };
 
-/* Editable public announcement on the custody receipt (US-24). Private notes,
+/* Editable public announcement on the item receipt (US-24). Private notes,
  * cash amounts and finder/claimant fields are never passed to the generator.
  * Cash and Documents / IDs photos are never previewed, copied or captioned,
  * matching public browse and search (#106). */

@@ -48,7 +48,7 @@ test('places the photo upload first, directly above Item Name', async ({
   expect(photoBox.y).toBeLessThan(itemNameBox.y);
 });
 
-test('suggests a description from a newly logged photo and lets staff edit it', async ({
+test('fills Item Name from the photo and leaves the notes empty', async ({
   page,
 }) => {
   const suggestion = 'A brown leather wallet sitting on a table.';
@@ -63,30 +63,33 @@ test('suggests a description from a newly logged photo and lets staff edit it', 
 
   await openRoute(page, '/staff/intake');
 
+  const itemName = page.getByLabel('Item Name');
   const notes = page.getByLabel('Private verification notes');
-  const input = page.locator('form input[type=file]');
+  const nameField = page.locator('.field').filter({ has: itemName });
 
-  await input.setInputFiles({
+  await page.locator('form input[type=file]').setInputFiles({
     name: 'wallet.png',
     mimeType: 'image/png',
     buffer: PNG_1PX,
   });
 
+  // The suggestion belongs in the Item Name field, announced next to it.
   await expect(
-    page.getByText('Suggested description from the photo'),
+    nameField.getByText('Suggested item name from the photo'),
   ).toBeVisible();
   await expect(page.locator('.caption-suggestion__text')).toHaveText(suggestion);
-  await expect(notes).toHaveValue(suggestion);
+  await expect(itemName).toHaveValue(suggestion);
+  // The private notes are never auto-filled.
+  await expect(notes).toHaveValue('');
 
-  await notes.fill('Brown wallet with a torn inner lining.');
-
-  await expect(notes).toHaveValue('Brown wallet with a torn inner lining.');
-  await expect(
-    page.getByRole('button', { name: 'Use this description' }),
-  ).toBeVisible();
+  // Staff can still edit the name freely.
+  await itemName.fill('Brown leather wallet');
+  await expect(itemName).toHaveValue('Brown leather wallet');
 });
 
-test('does not overwrite notes the staffer already typed', async ({ page }) => {
+test('does not overwrite an Item Name the staffer already typed', async ({
+  page,
+}) => {
   const suggestion = 'A black umbrella.';
 
   await page.route('**/caption/image', (route) =>
@@ -99,7 +102,9 @@ test('does not overwrite notes the staffer already typed', async ({ page }) => {
 
   await openRoute(page, '/staff/intake');
 
+  const itemName = page.getByLabel('Item Name');
   const notes = page.getByLabel('Private verification notes');
+  await itemName.fill('Umbrella, black, wooden handle');
   await notes.fill('Serial number 1234 on the handle.');
 
   await page.locator('form input[type=file]').setInputFiles({
@@ -109,8 +114,91 @@ test('does not overwrite notes the staffer already typed', async ({ page }) => {
   });
 
   await expect(page.locator('.caption-suggestion__text')).toHaveText(suggestion);
+  await expect(itemName).toHaveValue('Umbrella, black, wooden handle');
   await expect(notes).toHaveValue('Serial number 1234 on the handle.');
 
   await page.getByRole('button', { name: 'Use this description' }).click();
-  await expect(notes).toHaveValue(suggestion);
+  await expect(itemName).toHaveValue(suggestion);
+});
+
+test('clears a stale suggestion from Item Name when the photo is removed', async ({
+  page,
+}) => {
+  const suggestion = 'A blue backpack.';
+
+  await page.route('**/caption/image', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ caption: suggestion }),
+    }),
+  );
+
+  await openRoute(page, '/staff/intake');
+
+  const itemName = page.getByLabel('Item Name');
+
+  await page.locator('form input[type=file]').setInputFiles({
+    name: 'bag.png',
+    mimeType: 'image/png',
+    buffer: PNG_1PX,
+  });
+  await expect(itemName).toHaveValue(suggestion);
+
+  await page.getByRole('button', { name: 'Remove photo' }).click();
+
+  await expect(itemName).toHaveValue('');
+  await expect(page.locator('.caption-suggestion')).toHaveCount(0);
+});
+
+test('submits the accepted caption as p_ai_caption with a staff-edited p_title', async ({
+  page,
+}) => {
+  const suggestion = 'A brown leather wallet sitting on a table.';
+  const editedName = 'Brown leather wallet';
+  const submissions = [];
+
+  await page.route('**/caption/image', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ caption: suggestion }),
+    }),
+  );
+  await page.route('**/rest/v1/rpc/submit_staff_custody', (route) => {
+    submissions.push(route.request().postDataJSON());
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { ref_code: 'BS-0301', item_id: 'e2e-item-caption-payload' },
+      ]),
+    });
+  });
+
+  await openRoute(page, '/staff/intake');
+
+  await page.locator('form input[type=file]').setInputFiles({
+    name: 'wallet.png',
+    mimeType: 'image/png',
+    buffer: PNG_1PX,
+  });
+  await expect(page.getByLabel('Item Name')).toHaveValue(suggestion);
+
+  await page.getByRole('button', { name: 'Use this description' }).click();
+  await page.getByLabel('Item Name').fill(editedName);
+  await page.getByLabel('Category').selectOption('Bags & Wallets');
+  await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page
+    .getByLabel('Private verification notes')
+    .fill('Torn inner lining, serial 991287.');
+  await page.getByRole('button', { name: 'Take into custody' }).click();
+
+  await expect(page.getByText('BS-0301')).toBeVisible();
+  expect(submissions).toHaveLength(1);
+  expect(submissions[0]).toMatchObject({
+    p_title: editedName,
+    p_ai_caption: suggestion,
+    p_description: 'Torn inner lining, serial 991287.',
+  });
 });
