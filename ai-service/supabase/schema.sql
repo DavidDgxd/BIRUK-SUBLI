@@ -2498,7 +2498,7 @@ end;
 $$;
 
 revoke all on function public.prune_login_history_retention()
-    from public, anon, authenticated;
+    from public, anon, authenticated, service_role;
 
 drop trigger if exists login_history_retention_30d on public.login_history;
 create trigger login_history_retention_30d
