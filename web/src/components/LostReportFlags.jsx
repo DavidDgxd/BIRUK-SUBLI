@@ -7,7 +7,7 @@ import {
 } from '../lib/lostReportMatches.js';
 
 const MATCH_ERROR_COPY =
-  'We could not check the lost-item reports for this item. The custody record is saved.';
+  'We could not check the lost-item reports for this item. The item record is saved.';
 const DISMISS_ERROR_COPY =
   'We could not dismiss this flag. It is still listed; try again.';
 
@@ -23,7 +23,7 @@ function formatLostDate(value) {
 }
 
 /*
- * Possible lost-item matches on the custody receipt (US-16).
+ * Possible lost-item matches on the item receipt (US-16).
  *
  * Mounts after a successful submit and checks the new item against open lost
  * reports. The check is advisory: nothing is sent to the reporter, the item is

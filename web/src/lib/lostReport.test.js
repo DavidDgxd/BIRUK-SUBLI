@@ -24,14 +24,13 @@ vi.mock('./aiService.js', () => ({
 }));
 
 import {
-  CLOSE_REPORT_NOT_FOUND_MESSAGE,
-  CLOSE_REPORT_RETRY_MESSAGE,
   LostReportError,
-  buildCloseLink,
-  closeLostReport,
   staffCloseLostReport,
   staffLookupLostReport,
   submitLostReport,
+  lostDateError,
+  lostDateRejection,
+  lostDateWindow,
 } from './lostReport.js';
 
 function unitVector(dim = 512) {
@@ -54,12 +53,6 @@ function rpcRejection(thrown) {
   return result;
 }
 
-function abortError() {
-  const error = new Error('The operation was aborted.');
-  error.name = 'AbortError';
-  return error;
-}
-
 const baseReport = {
   description: 'Blue backpack with a white logo',
   areaRoute: 'Session Road',
@@ -69,26 +62,6 @@ const baseReport = {
   signal: new AbortController().signal,
 };
 
-describe('buildCloseLink', () => {
-  it('builds an encoded private close URL from the receipt', () => {
-    const link = buildCloseLink({
-      refCode: ' LR-0100 ',
-      closeKey: 'a+b/c=d',
-      origin: 'https://biruk.example',
-    });
-
-    expect(link).toBe(
-      'https://biruk.example/close-report?ref=LR-0100&key=a%2Bb%2Fc%3Dd',
-    );
-  });
-
-  it('keeps a missing value empty rather than printing undefined', () => {
-    expect(
-      buildCloseLink({ refCode: 'LR-0100', origin: 'https://biruk.example' }),
-    ).toBe('https://biruk.example/close-report?ref=LR-0100&key=');
-  });
-});
-
 describe('submitLostReport', () => {
   beforeEach(() => {
     rpc.mockReset();
@@ -97,18 +70,16 @@ describe('submitLostReport', () => {
     embedImageOrNull.mockReset();
   });
 
-  it('returns the ref_code and close_key from the submission receipt', async () => {
+  it('returns only the ref_code from the submission receipt', async () => {
     embedText.mockResolvedValue({ embedding: unitVector() });
     embedItemText.mockResolvedValue({ embedding: unitVector(384) });
-    rpc.mockReturnValue(
-      rpcResult([{ ref_code: 'LR-0100', close_key: 'secret-close-key' }]),
-    );
+    rpc.mockReturnValue(rpcResult([{ ref_code: 'LR-0100' }]));
 
-    await expect(submitLostReport(baseReport)).resolves.toEqual({
-      refCode: 'LR-0100',
-      closeKey: 'secret-close-key',
-      usedPhoto: false,
-    });
+    const receipt = await submitLostReport(baseReport);
+
+    // Issue #193: no close key leaves the database, so nothing is exposed.
+    expect(receipt).toEqual({ refCode: 'LR-0100', usedPhoto: false });
+    expect(receipt).not.toHaveProperty('closeKey');
 
     expect(rpc).toHaveBeenCalledWith('submit_lost_report', {
       p_description: 'Blue backpack with a white logo',
@@ -125,13 +96,10 @@ describe('submitLostReport', () => {
   it('still submits with a null text embedding when the BGE service fails', async () => {
     embedText.mockResolvedValue({ embedding: unitVector() });
     embedItemText.mockRejectedValue(new Error('BGE service unavailable'));
-    rpc.mockReturnValue(
-      rpcResult([{ ref_code: 'LR-0101', close_key: 'secret-close-key' }]),
-    );
+    rpc.mockReturnValue(rpcResult([{ ref_code: 'LR-0101' }]));
 
     await expect(submitLostReport(baseReport)).resolves.toEqual({
       refCode: 'LR-0101',
-      closeKey: 'secret-close-key',
       usedPhoto: false,
     });
 
@@ -156,138 +124,15 @@ describe('submitLostReport', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('rejects an incomplete receipt instead of showing a blank key', async () => {
+  it('rejects an incomplete receipt instead of showing a blank code', async () => {
     embedText.mockResolvedValue({ embedding: unitVector() });
     embedItemText.mockResolvedValue({ embedding: unitVector(384) });
-    rpc.mockReturnValue(rpcResult([{ ref_code: 'LR-0100', close_key: null }]));
+    rpc.mockReturnValue(rpcResult([{ ref_code: null }]));
 
     await expect(submitLostReport(baseReport)).rejects.toMatchObject({
       name: 'SearchError',
       code: 'db',
     });
-  });
-});
-
-describe('closeLostReport', () => {
-  beforeEach(() => {
-    rpc.mockReset();
-  });
-
-  it('normalizes the ref code and sends both secrets to the close RPC', async () => {
-    rpc.mockReturnValue(
-      rpcResult([
-        {
-          ref_code: 'LR-0100',
-          status: 'closed',
-          closed_at: '2026-11-15T08:00:00Z',
-        },
-      ]),
-    );
-
-    await expect(
-      closeLostReport({ refCode: ' lr-0100 ', closeKey: ' key ' }),
-    ).resolves.toEqual({
-      refCode: 'LR-0100',
-      status: 'closed',
-      closedAt: '2026-11-15T08:00:00Z',
-    });
-
-    expect(rpc).toHaveBeenCalledWith('close_lost_report_by_key', {
-      p_ref_code: 'LR-0100',
-      p_close_key: 'key',
-    });
-  });
-
-  it('does not call the RPC when the key is missing', async () => {
-    await expect(
-      closeLostReport({ refCode: 'LR-0100', closeKey: '   ' }),
-    ).rejects.toMatchObject({
-      name: 'LostReportError',
-      code: 'not-found',
-      message: CLOSE_REPORT_NOT_FOUND_MESSAGE,
-    });
-
-    expect(rpc).not.toHaveBeenCalled();
-  });
-
-  it('maps wrong key and unknown ref_code P0002 rejections to identical client copy', async () => {
-    // The uniformity lives on the server (one P0002 for every miss); this test
-    // proves the client does not add a distinguishing branch of its own.
-    const notFound = {
-      code: 'P0002',
-      message: 'Report not found or invalid close link.',
-    };
-
-    rpc.mockReturnValueOnce(rpcResult(null, notFound));
-    const wrongKey = await closeLostReport({
-      refCode: 'LR-0100',
-      closeKey: 'wrong',
-    }).catch((error) => error);
-
-    rpc.mockReturnValueOnce(rpcResult(null, notFound));
-    const unknownRef = await closeLostReport({
-      refCode: 'LR-9999',
-      closeKey: 'anything',
-    }).catch((error) => error);
-
-    expect(wrongKey).toBeInstanceOf(LostReportError);
-    expect(unknownRef).toBeInstanceOf(LostReportError);
-    expect(wrongKey.code).toBe('not-found');
-    expect(unknownRef.code).toBe('not-found');
-    expect(wrongKey.message).toBe(unknownRef.message);
-    expect(wrongKey.message).toBe(CLOSE_REPORT_NOT_FOUND_MESSAGE);
-  });
-
-  it('reports a 5xx as a retry instead of an invalid link', async () => {
-    rpc.mockReturnValue(
-      rpcResult(null, {
-        code: '500',
-        status: 500,
-        message: 'Internal Server Error',
-      }),
-    );
-
-    await expect(
-      closeLostReport({ refCode: 'LR-0100', closeKey: 'key' }),
-    ).rejects.toMatchObject({
-      code: 'network',
-      message: CLOSE_REPORT_RETRY_MESSAGE,
-    });
-  });
-
-  it('reports a network rejection as a retry instead of an invalid link', async () => {
-    rpc.mockReturnValue(rpcRejection(new TypeError('Failed to fetch')));
-
-    await expect(
-      closeLostReport({ refCode: 'LR-0100', closeKey: 'key' }),
-    ).rejects.toMatchObject({
-      name: 'LostReportError',
-      code: 'network',
-      message: CLOSE_REPORT_RETRY_MESSAGE,
-    });
-  });
-
-  it('rethrows an abort untouched so the caller can ignore it', async () => {
-    const aborted = abortError();
-    rpc.mockReturnValue(rpcRejection(aborted));
-
-    await expect(
-      closeLostReport({ refCode: 'LR-0100', closeKey: 'key' }),
-    ).rejects.toBe(aborted);
-  });
-
-  it('forwards the AbortSignal to the RPC builder', async () => {
-    const probe = rpcResult([{ ref_code: 'LR-0100', status: 'closed' }]);
-    rpc.mockReturnValue(probe);
-    const controller = new AbortController();
-
-    await closeLostReport({
-      refCode: 'LR-0100',
-      closeKey: 'key',
-      signal: controller.signal,
-    });
-
-    expect(probe.abortSignal).toHaveBeenCalledWith(controller.signal);
   });
 });
 
@@ -306,7 +151,8 @@ describe('staffLookupLostReport', () => {
           date_lost: '2026-11-10',
           status: 'open',
           // Still present if an older database answers, so the mapping is what
-          // keeps them out of the UI.
+          // keeps them out of the UI. close_key is retired (issue #193) but a
+          // stale row must still never reach the counter.
           contact_info: '0917 000 0000',
           created_at: '2026-11-10T08:00:00Z',
           close_key: 'secret-close-key',
@@ -431,5 +277,71 @@ describe('staffCloseLostReport', () => {
     expect(failure).toBeInstanceOf(LostReportError);
     expect(failure.code).toBe('db');
     expect(failure.message).not.toContain('fetch');
+  });
+});
+
+describe('lost date window (#189)', () => {
+  // Noon local time, so the offset maths cannot straddle midnight.
+  const now = new Date(2026, 11, 3, 12, 0, 0);
+
+  it('spans today back to 30 days ago', () => {
+    expect(lostDateWindow(now)).toEqual({ min: '2026-11-03', max: '2026-12-03' });
+  });
+
+  it('accepts today and exactly 30 days ago', () => {
+    expect(lostDateError('2026-12-03', now)).toBe('');
+    expect(lostDateError('2026-11-03', now)).toBe('');
+  });
+
+  it('rejects 31 days ago and names the window', () => {
+    expect(lostDateError('2026-11-02', now)).toMatch(/more than 30 days ago/);
+  });
+
+  it('rejects tomorrow as a future date', () => {
+    expect(lostDateError('2026-12-04', now)).toMatch(/future/);
+  });
+
+  it('asks for a date when none is chosen', () => {
+    expect(lostDateError('', now)).toBe('Choose the date you lost it.');
+  });
+});
+
+describe('server-side date rejection (#215 review)', () => {
+  beforeEach(() => {
+    rpc.mockReset();
+    embedText.mockReset();
+    embedItemText.mockReset();
+    embedText.mockResolvedValue({ embedding: unitVector() });
+    embedItemText.mockResolvedValue({ embedding: unitVector(384) });
+  });
+
+  it('maps the RPC window rejections to the form copy', () => {
+    expect(
+      lostDateRejection({ code: '22023', message: 'The date cannot be more than 30 days ago.' }),
+    ).toBe('The date you lost it cannot be more than 30 days ago.');
+    expect(
+      lostDateRejection({ code: '22023', message: 'The date cannot be in the future.' }),
+    ).toBe('The date you lost it cannot be in the future.');
+  });
+
+  it('leaves other errors alone, including other 22023 checks', () => {
+    expect(lostDateRejection({ code: '22023', message: 'A description is required.' })).toBeNull();
+    expect(lostDateRejection({ code: '42501', message: 'The date cannot be in the future.' })).toBeNull();
+    expect(lostDateRejection(null)).toBeNull();
+  });
+
+  it('throws a date error instead of the generic save failure', async () => {
+    rpc.mockReturnValue(
+      rpcResult(null, { code: '22023', message: 'The date cannot be more than 30 days ago.' }),
+    );
+    await expect(submitLostReport(baseReport)).rejects.toMatchObject({
+      code: 'date',
+      message: 'The date you lost it cannot be more than 30 days ago.',
+    });
+  });
+
+  it('still reports any other database error as db', async () => {
+    rpc.mockReturnValue(rpcResult(null, { code: '22023', message: 'An embedding is required.' }));
+    await expect(submitLostReport(baseReport)).rejects.toMatchObject({ code: 'db' });
   });
 });

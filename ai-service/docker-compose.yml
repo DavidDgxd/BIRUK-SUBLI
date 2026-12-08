@@ -1,0 +1,29 @@
+services:
+  ai:
+    build: .
+    restart: unless-stopped
+    # Compose reads .env from this directory for the two substitutions below.
+    # Leave them empty to fall back to the built-in glossary.
+    environment:
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+    # Bound to loopback so only Caddy on this host can reach it.
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - ai
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

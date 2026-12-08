@@ -11,6 +11,7 @@ import {
   truncateAtWordBoundary,
 } from '../lib/captionSuggestion.js';
 import { submitStaffCustody, validateCashFinderDetails, cashRewardDate } from '../lib/staffIntake.js';
+import { CATEGORIES, categoryHandling } from '../lib/categories.js';
 import { intakePrefillFromReport } from '../lib/foundReports.js';
 import { ACCEPTED_IMAGE_TYPES, MAX_SOURCE_BYTES } from '../lib/storage.js';
 
@@ -23,20 +24,10 @@ const MAX_DESCRIPTION_LENGTH = 1000;
 /*
  * 'Cash' is special: it is the one category with a statutory retention rule
  * (a 6-month reward clock, see calculate_cash_reward_date), so the form asks
- * for the amount and the finder when it is chosen. Every other value is stored
- * as free-text classification.
+ * for the amount and the finder when it is chosen. Perishable / Food shows its
+ * handling rules before submit (#198). The category list itself lives in
+ * lib/categories.js so intake, browse and announcement drafts share it.
  */
-const CATEGORIES = [
-  'General',
-  'Electronics',
-  'Bags & Wallets',
-  'Documents / IDs',
-  'Keys',
-  'Personal Accessories',
-  'Clothing',
-  'Cash',
-  'Other',
-];
 
 const ERROR_COPY = {
   'ai-unreachable':
@@ -49,7 +40,7 @@ const ERROR_COPY = {
   'image-upload': 'We could not upload the photo. Please try again.',
   'report-taken':
     'That self-report was already taken at a counter. Select another pending report.',
-  db: 'We could not file the custody record right now. Please try again.',
+  db: 'We could not record this item right now. Please try again.',
 };
 
 /** Local calendar date as YYYY-MM-DD, so the max is today in the staffer's timezone. */
@@ -76,12 +67,12 @@ function escapeHtml(value) {
 }
 
 /*
- * Staff custody intake form.
+ * Staff intake form.
  *
- * The counter officer logs an item handed in over the desk. Everything is
+ * The counter officer records an item handed in at the desk. Everything is
  * required except the optional half of the cash block, because the record is
  * what makes the item findable and traceable later. On success the ref_code the
- * database generated is shown as the custody receipt, with copy and print.
+ * database generated is shown as the item receipt, with copy and print.
  */
 export default function StaffIntakeForm({
   office,
@@ -124,7 +115,7 @@ export default function StaffIntakeForm({
   const refCodeRef = useRef(null);
   const controllerRef = useRef(null);
   const captionControllerRef = useRef(null);
-  const descriptionValueRef = useRef('');
+  const titleValueRef = useRef('');
   const autoFilledCaptionRef = useRef('');
 
   const titleId = useId();
@@ -147,9 +138,10 @@ export default function StaffIntakeForm({
   const errorId = useId();
 
   const isCash = category === 'Cash';
+  const handling = categoryHandling(category);
   const suggestionApplied =
     captionSuggestion?.status === 'ready' &&
-    description.trim() === captionSuggestion.text.trim();
+    title.trim() === captionSuggestion.text.trim();
 
   function clearCashError(field) {
     setCashErrors((current) => {
@@ -164,17 +156,19 @@ export default function StaffIntakeForm({
     return () => URL.revokeObjectURL(photo.url);
   }, [photo]);
 
-  // Keep the latest description available to the async caption handler, which
-  // may finish after the staffer has started typing.
+  // Keep the latest title available to the async caption handler, which may
+  // finish after the staffer has started typing.
   useEffect(() => {
-    descriptionValueRef.current = description;
-  }, [description]);
+    titleValueRef.current = title;
+  }, [title]);
 
-  // US-5: offer a starting description from the photo. The photo may be a new
-  // file or one reused from a pending self-report (US-10); a reused photo is
+  // US-5 / #212: offer a starting Item Name from the photo. The photo may be a
+  // new file or one reused from a pending self-report (US-10); a reused photo is
   // fetched and posted to the caption endpoint. The suggestion only fills the
-  // private notes when they are empty (or still hold the previous suggestion),
-  // so a staffer's own words or prefilled report note are never overwritten.
+  // public Item Name when it is empty (or still holds the previous suggestion),
+  // so a staffer's own words or a prefilled report title are never overwritten.
+  // The private verification notes are never auto-filled — they stay the
+  // staffer's own record of the marks and condition.
   useEffect(() => {
     captionControllerRef.current?.abort();
 
@@ -182,9 +176,12 @@ export default function StaffIntakeForm({
     if (!source) {
       setCaptionSuggestion(null);
       setCaptionAccepted(false);
-      if (autoFilledCaptionRef.current) {
-        setDescription((current) =>
-          current.trim() === autoFilledCaptionRef.current ? '' : current,
+      // Capture the auto-filled text before clearing the ref: the state
+      // updater runs on a later render, when the ref no longer holds it.
+      const autoFilled = autoFilledCaptionRef.current;
+      if (autoFilled) {
+        setTitle((current) =>
+          current.trim() === autoFilled ? '' : current,
         );
         autoFilledCaptionRef.current = '';
       }
@@ -204,25 +201,27 @@ export default function StaffIntakeForm({
       .then((suggestion) => {
         if (controller.signal.aborted) return;
 
-        const text = truncateAtWordBoundary(suggestion?.caption, MAX_DESCRIPTION_LENGTH);
+        // `text` is capped for the Item Name input; `fullText` keeps the whole
+        // caption for items.ai_caption and the announcement draft.
+        const fullText = String(suggestion?.caption ?? '').trim();
+        const text = truncateAtWordBoundary(fullText, MAX_TITLE_LENGTH);
         if (!text) {
           // Both newly selected and reused (pending-report) photos surface the
-          // same error state so the staffer can retry or type the description.
+          // same error state so the staffer can retry or type the name.
           setCaptionSuggestion({
             status: 'error',
-            message:
-              'We could not read this photo. Write the description yourself.',
+            message: 'We could not read this photo. Write the item name yourself.',
           });
           return;
         }
 
-        const current = descriptionValueRef.current;
+        const current = titleValueRef.current;
         if (shouldApplyCaption(current, autoFilledCaptionRef.current)) {
           autoFilledCaptionRef.current = text;
-          descriptionValueRef.current = text;
-          setDescription(text);
+          titleValueRef.current = text;
+          setTitle(text);
         }
-        setCaptionSuggestion({ status: 'ready', text, textTl: suggestion?.captionTl ?? null });
+        setCaptionSuggestion({ status: 'ready', text, fullText, textTl: suggestion?.captionTl ?? null });
       })
       .catch((captionError) => {
         if (controller.signal.aborted || captionError.name === 'AbortError')
@@ -233,7 +232,7 @@ export default function StaffIntakeForm({
         setCaptionSuggestion({
           status: 'error',
           message:
-            'We could not read this photo automatically. Write the description yourself.',
+            'We could not read this photo automatically. Write the item name yourself.',
         });
       })
       .finally(() => {
@@ -263,7 +262,7 @@ export default function StaffIntakeForm({
     const values = intakePrefillFromReport(prefillReport);
     captionControllerRef.current?.abort();
     autoFilledCaptionRef.current = '';
-    descriptionValueRef.current = values.description;
+    titleValueRef.current = values.title;
     setCaptionSuggestion(null);
     setCaptionAccepted(false);
     setCaptionAttempt(0);
@@ -313,20 +312,19 @@ export default function StaffIntakeForm({
   function applyCaptionSuggestion() {
     if (captionSuggestion?.status !== 'ready') return;
     autoFilledCaptionRef.current = captionSuggestion.text;
-    descriptionValueRef.current = captionSuggestion.text;
-    setDescription(captionSuggestion.text);
+    titleValueRef.current = captionSuggestion.text;
+    setTitle(captionSuggestion.text);
     setCaptionAccepted(true);
-    descriptionRef.current?.focus();
+    titleRef.current?.focus();
   }
 
   function dismissCaptionSuggestion() {
     captionControllerRef.current?.abort();
     setCaptionAccepted(false);
     setCaptionSuggestion(null);
-    if (autoFilledCaptionRef.current) {
-      setDescription((current) =>
-        current.trim() === autoFilledCaptionRef.current ? '' : current,
-      );
+    const autoFilled = autoFilledCaptionRef.current;
+    if (autoFilled) {
+      setTitle((current) => (current.trim() === autoFilled ? '' : current));
       autoFilledCaptionRef.current = '';
     }
   }
@@ -340,7 +338,7 @@ export default function StaffIntakeForm({
     const trimmedDescription = description.trim();
 
     if (!trimmedTitle) {
-      setError('Give the item a short title.');
+      setError('Enter the item name.');
       titleRef.current?.focus();
       return;
     }
@@ -350,12 +348,12 @@ export default function StaffIntakeForm({
       return;
     }
     if (!trimmedStorage) {
-      setError('Record where the item is physically stored.');
+      setError('Enter the storage location.');
       storageRef.current?.focus();
       return;
     }
     if (!trimmedDescription) {
-      setError('Add verification notes for the item.');
+      setError('Enter the private verification notes.');
       descriptionRef.current?.focus();
       return;
     }
@@ -377,7 +375,7 @@ export default function StaffIntakeForm({
       });
       if (Object.keys(finderErrors).length) {
         setCashErrors(finderErrors);
-        setError('Complete the finder details required for cash.');
+        setError('Enter the finder details required for cash.');
         (finderErrors.finderName ? finderRef : finderContactRef).current?.focus();
         return;
       }
@@ -456,7 +454,7 @@ export default function StaffIntakeForm({
   function startAnother() {
     captionControllerRef.current?.abort();
     autoFilledCaptionRef.current = '';
-    descriptionValueRef.current = '';
+    titleValueRef.current = '';
     setCaptionSuggestion(null);
     setCaptionAccepted(false);
     setCaptionAttempt(0);
@@ -494,7 +492,7 @@ export default function StaffIntakeForm({
         selection?.removeAllRanges();
         selection?.addRange(range);
       }
-      setCopyNote('Copy failed — the code is selected, press Ctrl/Cmd+C.');
+      setCopyNote('Copy failed. The code is selected; press Ctrl/Cmd+C.');
     }
   }
 
@@ -508,13 +506,13 @@ export default function StaffIntakeForm({
     const rows = [
       ['Item', current.title],
       ['Category', current.category],
-      ['Stored at', current.storageLocation],
-      ['Received', current.dateReceived],
+      ['Storage location', current.storageLocation],
+      ['Date received', current.dateReceived],
       ...(current.isCash && current.rewardDate
         ? [['Reward date', current.rewardDate]]
         : []),
       ['Office', current.officeName],
-      ['Logged by', current.staffEmail],
+      ['Recorded by', current.staffEmail],
     ]
       .map(
         ([label, value]) =>
@@ -529,15 +527,15 @@ export default function StaffIntakeForm({
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Custody receipt ${escapeHtml(current.refCode)}</title>
+<title>Item receipt ${escapeHtml(current.refCode)}</title>
 <link rel="stylesheet" href="${escapeHtml(stylesheet)}">
 </head>
 <body>
-  <h1>Custody receipt</h1>
+  <h1>Item receipt</h1>
   <p class="office">${escapeHtml(current.officeName)}</p>
   <p class="ref">${escapeHtml(current.refCode)}</p>
   <table>${rows}</table>
-  <p class="note">Keep this slip. Quote the reference above when claiming the item at the counter.</p>
+  <p class="note">Keep this slip. Quote the reference code above when claiming the item at the counter.</p>
 </body>
 </html>`);
     win.document.close();
@@ -552,11 +550,11 @@ export default function StaffIntakeForm({
           Item taken into custody
         </h2>
         <p className="state__text">
-          The item is logged to {receipt.officeName} and is now searchable. Give
-          the reference below to whoever handed it in.
+          The item is recorded at the {receipt.officeName} and can now be
+          searched for. Give the reference code below to the finder.
         </p>
         <p className="receipt" ref={refCodeRef}>
-          <span className="visually-hidden">Custody reference </span>
+          <span className="visually-hidden">Reference code </span>
           {receipt.refCode}
         </p>
         <dl className="receipt-details">
@@ -569,11 +567,11 @@ export default function StaffIntakeForm({
             <dd>{receipt.category}</dd>
           </div>
           <div className="receipt-details__row">
-            <dt>Stored at</dt>
+            <dt>Storage location</dt>
             <dd>{receipt.storageLocation}</dd>
           </div>
           <div className="receipt-details__row">
-            <dt>Received</dt>
+            <dt>Date received</dt>
             <dd>{receipt.dateReceived}</dd>
           </div>
           {receipt.isCash && receipt.rewardDate && (
@@ -588,7 +586,7 @@ export default function StaffIntakeForm({
             </div>
           )}
           <div className="receipt-details__row">
-            <dt>Logged by</dt>
+            <dt>Recorded by</dt>
             <dd>{receipt.staffEmail}</dd>
           </div>
         </dl>
@@ -610,8 +608,8 @@ export default function StaffIntakeForm({
         />
         {!receipt.usedPhoto && (
           <p className="state__text">
-            The photo was saved, but we could not read it for matching — this
-            item is searchable by its text details alone.
+            The photo was saved, but we could not read it for matching. This
+            item can only be searched by its text details.
           </p>
         )}
         {copyNote && <p className="state__text">{copyNote}</p>}
@@ -622,7 +620,7 @@ export default function StaffIntakeForm({
             onClick={copyReference}
           >
             <Icon name={copied ? 'check' : 'content_copy'} />
-            {copied ? 'Copied' : 'Copy reference'}
+            {copied ? 'Copied' : 'Copy reference code'}
           </button>
           <button
             type="button"
@@ -638,7 +636,7 @@ export default function StaffIntakeForm({
           </Link>
           <button type="button" className="btn" onClick={startAnother}>
             <Icon name="add" />
-            Log another item
+            Record another item
           </button>
         </div>
       </section>
@@ -650,7 +648,7 @@ export default function StaffIntakeForm({
   return (
     <form
       className="form"
-      aria-label="Log a found item into custody"
+      aria-label="Record a found item"
       onSubmit={handleSubmit}
       noValidate
       aria-busy={submitting}
@@ -671,9 +669,9 @@ export default function StaffIntakeForm({
               Pre-filled from self-report {prefill.refCode}
             </p>
             <p className="intake-prefill__text">
-              Check the photo and note against the item the finder handed in,
-              then complete the category, storage location and any notes you
-              need.
+              Check the photo and private verification notes against the item
+              the finder handed in. Then enter the category, storage location
+              and date received.
             </p>
           </div>
         </div>
@@ -710,7 +708,7 @@ export default function StaffIntakeForm({
         <p className="photo-tip">
           <Icon name="lightbulb" />
           <span>
-            Photograph the whole item, not ID cards, serial stickers or
+            Photograph the whole item, not ID cards, serial number stickers or
             passcode screens.
           </span>
         </p>
@@ -732,7 +730,7 @@ export default function StaffIntakeForm({
             </span>
             <small>
               {photo.file
-                ? 'Stored with the custody record'
+                ? 'Stored with this item'
                 : 'Copied from the self-report'}
             </small>
           </p>
@@ -763,104 +761,20 @@ export default function StaffIntakeForm({
           aria-describedby={error ? `${titleHintId} ${errorId}` : titleHintId}
           aria-invalid={error && !title.trim() ? 'true' : undefined}
           onChange={(event) => {
+            titleValueRef.current = event.target.value;
             setTitle(event.target.value);
             if (error) setError('');
           }}
         />
         <p className="field__hint" id={titleHintId}>
-          Shown publicly. Keep it generic; put serial numbers and marks in the
-          private notes.
-        </p>
-      </div>
-
-      <div className="field">
-        <label className="field__label" htmlFor={categoryId}>
-          Category
-        </label>
-        <select
-          id={categoryId}
-          ref={categoryRef}
-          className="field__control field__control--select"
-          value={category}
-          required
-          aria-describedby={error ? errorId : undefined}
-          aria-invalid={error && !category ? 'true' : undefined}
-          onChange={(event) => {
-            setCategory(event.target.value);
-            setCashErrors({});
-            if (error) setError('');
-          }}
-        >
-          <option value="" disabled>
-            Choose a category…
-          </option>
-          {CATEGORIES.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="field">
-        <label className="field__label" htmlFor={storageId}>
-          Storage location
-        </label>
-        <input
-          id={storageId}
-          ref={storageRef}
-          className="field__control"
-          type="text"
-          maxLength={MAX_SHORT_LENGTH}
-          placeholder="Locker 2, Bin B"
-          required
-          value={storageLocation}
-          aria-describedby={
-            error ? `${storageHintId} ${errorId}` : storageHintId
-          }
-          aria-invalid={error && !storageLocation.trim() ? 'true' : undefined}
-          onChange={(event) => {
-            setStorageLocation(event.target.value);
-            if (error) setError('');
-          }}
-        />
-        <p className="field__hint" id={storageHintId}>
-          Staff-only. The exact shelf, locker or bin where you placed it.
-        </p>
-      </div>
-
-      <div className="field">
-        <label className="field__label" htmlFor={descriptionId}>
-          Private verification notes
-        </label>
-        <textarea
-          id={descriptionId}
-          ref={descriptionRef}
-          className="field__control field__control--area"
-          rows={4}
-          maxLength={MAX_DESCRIPTION_LENGTH}
-          placeholder="Well-worn bifold wallet, slight tear on the inner lining. Serial 67 Written on the inner flap. Contains a bus card."
-          required
-          value={description}
-          aria-describedby={
-            error ? `${descriptionHintId} ${errorId}` : descriptionHintId
-          }
-          aria-invalid={error && !description.trim() ? 'true' : undefined}
-          onChange={(event) => {
-            descriptionValueRef.current = event.target.value;
-            setDescription(event.target.value);
-            if (error) setError('');
-          }}
-        />
-        <p className="field__hint" id={descriptionHintId}>
-          Staff-only. Serial numbers, marks, contents and condition — what the
-          desk checks a claim against.
+          This name is public. Keep it general, and put serial numbers and
+          identifying marks in the private verification notes.
         </p>
         {photo && captionSuggestion && (
           <div className="caption-suggestion" aria-live="polite">
             <p className="caption-suggestion__label">
               <Icon name="lightbulb" />
-              Suggested description from the photo
+              Suggested item name from the photo
             </p>
             {captionSuggestion.status === 'loading' && (
               <p className="field__hint">Reading the photo…</p>
@@ -872,13 +786,14 @@ export default function StaffIntakeForm({
                 </p>
                 {captionAccepted ? (
                   <p className="field__hint">
-                    Suggestion accepted. Edit the notes if needed; the accepted
-                    caption is saved with the item.
+                    Suggestion accepted. Edit the item name if needed. The
+                    accepted description is saved with the item.
                   </p>
                 ) : suggestionApplied ? (
                   <p className="field__hint">
-                    Suggested text is in the notes. Use this description to
-                    save it with the item, or edit the notes yourself.
+                    The suggestion is in the item name. Select Use this
+                    description to save it with the item, or edit the item name
+                    yourself.
                   </p>
                 ) : null}
                 {!captionAccepted && (
@@ -916,6 +831,103 @@ export default function StaffIntakeForm({
             )}
           </div>
         )}
+      </div>
+
+      <div className="field">
+        <label className="field__label" htmlFor={categoryId}>
+          Category
+        </label>
+        <select
+          id={categoryId}
+          ref={categoryRef}
+          className="field__control field__control--select"
+          value={category}
+          required
+          aria-describedby={error ? errorId : undefined}
+          aria-invalid={error && !category ? 'true' : undefined}
+          onChange={(event) => {
+            setCategory(event.target.value);
+            setCashErrors({});
+            if (error) setError('');
+          }}
+        >
+          <option value="" disabled>
+            Choose a category…
+          </option>
+          {CATEGORIES.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+        {handling && (
+          <div className="handling-notice" aria-live="polite">
+            <p className="handling-notice__title">
+              <Icon name="warning" />
+              {handling.title}
+            </p>
+            <ul className="handling-notice__list">
+              {handling.rules.map((rule) => (
+                <li key={rule}>{rule}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+
+      <div className="field">
+        <label className="field__label" htmlFor={storageId}>
+          Storage location
+        </label>
+        <input
+          id={storageId}
+          ref={storageRef}
+          className="field__control"
+          type="text"
+          maxLength={MAX_SHORT_LENGTH}
+          placeholder="Locker 2, Bin B"
+          required
+          value={storageLocation}
+          aria-describedby={
+            error ? `${storageHintId} ${errorId}` : storageHintId
+          }
+          aria-invalid={error && !storageLocation.trim() ? 'true' : undefined}
+          onChange={(event) => {
+            setStorageLocation(event.target.value);
+            if (error) setError('');
+          }}
+        />
+        <p className="field__hint" id={storageHintId}>
+          Staff-only. The exact shelf, locker or bin where you put the item.
+        </p>
+      </div>
+
+      <div className="field">
+        <label className="field__label" htmlFor={descriptionId}>
+          Private verification notes
+        </label>
+        <textarea
+          id={descriptionId}
+          ref={descriptionRef}
+          className="field__control field__control--area"
+          rows={4}
+          maxLength={MAX_DESCRIPTION_LENGTH}
+          placeholder="Well-worn bifold wallet with a slight tear on the inner lining. Serial number 67 on the inner flap. Contains a bus card."
+          required
+          value={description}
+          aria-describedby={
+            error ? `${descriptionHintId} ${errorId}` : descriptionHintId
+          }
+          aria-invalid={error && !description.trim() ? 'true' : undefined}
+          onChange={(event) => {
+            setDescription(event.target.value);
+            if (error) setError('');
+          }}
+        />
+        <p className="field__hint" id={descriptionHintId}>
+          Staff-only. Serial numbers, marks, contents and condition, so staff
+          can check what a claimant says against the item.
+        </p>
       </div>
 
       <div className="field">
@@ -959,8 +971,8 @@ export default function StaffIntakeForm({
               onChange={(event) => setCashAmount(event.target.value)}
             />
             <p className="field__hint" id={cashHintId}>
-              Kept off the public listing. Cash is held for six months before
-              the finder may claim the reward.
+              Not shown in the public listing. Cash is held for six months
+              before the finder can claim the reward.
             </p>
           </div>
 
@@ -992,7 +1004,7 @@ export default function StaffIntakeForm({
               }}
             />
             <p className="field__hint" id={finderHintId}>
-              Required for cash — the finder needs this to claim the reward.
+              Required for cash. The finder needs this to claim the reward.
             </p>
             {cashErrors.finderName && (
               <p className="field__error" id={finderErrorId} role="alert">
@@ -1029,7 +1041,7 @@ export default function StaffIntakeForm({
               }}
             />
             <p className="field__hint" id={finderContactHintId}>
-              Required for cash — staff-only, never added to the public
+              Required for cash. Staff-only, and never added to the public
               announcement.
             </p>
             {cashErrors.finderContact && (
@@ -1053,7 +1065,7 @@ export default function StaffIntakeForm({
       <div className="form-actions">
         <button type="submit" className="btn btn--filled" disabled={submitting}>
           <Icon name="login" />
-          {submitting ? 'Filing the custody record…' : 'Take into custody'}
+          {submitting ? 'Recording the item…' : 'Take into custody'}
         </button>
       </div>
     </form>

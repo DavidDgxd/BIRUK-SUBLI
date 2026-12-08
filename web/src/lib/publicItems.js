@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { normalizeCategory } from './categories.js';
 import { DOCUMENT_TITLE, isCashItem, isDocumentCategory } from './publicMasking.js';
 
 export const BROWSE_PAGE_SIZE = 12, RECENT_ITEM_LIMIT = 6;
@@ -15,7 +16,7 @@ export function normalizePublicItem(row) {
   const secret = cash || isDocumentCategory(row?.category);
   return {
     id: row.id, title: cash ? 'Cash' : secret ? DOCUMENT_TITLE : row.title,
-    category: cash ? 'Cash' : row.category, status: row.status ?? 'held',
+    category: cash ? 'Cash' : normalizeCategory(row.category), status: row.status ?? 'held',
     image_url: secret ? null : row.image_url ?? null,
     date_received: row.date_received ?? null,
     holding_office_id: row.holding_office_id ?? null,

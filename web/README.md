@@ -111,10 +111,14 @@ If the AI service or the two-tower RPC is unavailable, the client falls back to 
 legacy CLIP text embedding with `match_items_hybrid`, then `match_items`. The page
 has loading, empty, error (with retry) and no-query states.
 
-US-5: the staff intake form sends a newly selected photo to `/caption/image`.
-The returned caption pre-fills the private verification notes when they are
-empty and is always shown as a suggestion the staffer can edit or re-apply. The
-raw caption is stored separately in `items.ai_caption`.
+US-5 / #212: the staff intake form sends a newly selected photo to
+`/caption/image`. The returned caption pre-fills the public **Item Name** when it
+is empty (or still holds the previous suggestion) and is always shown as a
+suggestion next to that field, which the staffer can edit or re-apply. The
+private verification notes are never auto-filled. The full caption is stored
+separately in `items.ai_caption` — the Item Name is capped at
+`MAX_TITLE_LENGTH`, but the untruncated caption is what reaches `ai_caption` and
+the announcement draft.
 
 The color filter is prepended to the text before embedding, so it participates in
 the text tower.
@@ -137,13 +141,13 @@ shared.
 |---|---|
 | `/` | Landing page (built) |
 | `/search` | Search results (built) |
-| `/items/:id` | Public item details with counter, hours and collection checklist (built) |
+| `/items/:id` | Public item details with counter, hours and collection checklist; the holding office also sees the private verification notes (#205) (built) |
 | `/report/lost` | Lost-item report form (built) |
 | `/report/found` | Found-item report form (built) |
 | `/offices` | Public drop-off office directory (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
-| `/staff/items` | Items currently held by the signed-in office (built) |
+| `/staff/items` | Items currently held by the signed-in office, with their private verification notes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |
@@ -168,11 +172,15 @@ The legacy halves are averaged with `combineEmbeddings`; the per-modality
 vectors are sent as `p_text_embedding` and `p_image_embedding` (issue #151).
 The RPC then stores the report and returns the `ref_code` shown on the confirmation screen.
 
+The confirmation shows **only** the reference code and guidance to bring or
+quote it at the Security Office counter. There is no private close link, no copy
+button and no close key (issue #193). See [Closing a lost report](#closing-a-lost-report).
+
 The RPC exists because `lost_reports` has an INSERT policy for `anon` but **no
 SELECT policy** (`contact_info` is staff-visible PII, so an anon SELECT policy
 would leak every report). Without SELECT, PostgREST cannot return the inserted
 row, so a plain insert can never hand back the `ref_code`. The SECURITY DEFINER
-function inserts and returns only that code.
+function inserts and returns only that code (`returns table (ref_code text)`).
 
 The photo is used for matching only — it is never uploaded and `image_url` is
 inserted as null. If the photo cannot be embedded within 8 seconds, the report is
@@ -199,6 +207,30 @@ filed and the photo still stored — it simply matches on text alone.
 `found_reports.embedding` is nullable, so rows logged by hand without a vector
 remain valid.
 
+## Closing a lost report
+
+Closing is **staff-only** (issue #193, superseding US-33). A citizen closes a
+report by quoting their reference code at the Security Office counter; the
+office looks the report up and closes it from the counter panel on
+`/staff/items`:
+
+- `staff_lookup_lost_report(p_ref_code)` projects only the ref code, description,
+  area, date and status — never `contact_info`.
+- `staff_close_lost_report(p_ref_code)` closes only an `open` report, records
+  `closed_at` and `closed_by = 'staff'`, and is idempotent for a report that is
+  already closed. Both require a signed-in active office or the `central_admin`
+  claim.
+
+There is no public `/close-report` route, no close link and no `close_key`
+column. The US-33 public self-close RPC `close_lost_report_by_key` was dropped
+by `supabase/migrations/20261204120000_issue193_retire_public_close.sql`, which
+also removes the `close_key` column. Only the staff RPCs write `closed_by` now;
+the `'self'` value stays valid in the check so pre-#193 rows keep their original
+attribution instead of being rewritten. An
+old `/close-report?ref=…&key=…` link now falls through to the "Page not found"
+placeholder and closes nothing. Once a report is closed it is excluded from
+reverse matching by its `closed_at` guard.
+
 ## Drop-off offices (`/offices`)
 
 US-9: the public directory lists each participating counter with its address and counter hours. It reads offices through listPublicOffices(), which projects only id, name, address and counter_hours and filters status = 'active' in Postgres — the table has a public SELECT policy, so no login, RPC or Edge Function is needed. listOffices() stays for /admin/offices. The same OfficeDirectory component appears on the found-report receipt, and the site header links to the page.
@@ -212,10 +244,12 @@ PII). The queue is intentionally not scoped to one office — the finder can han
 the item in at any participating counter.
 
 Selecting a report copies its `image_url` into the photo preview and its
-`short_note` into the Item Name and private notes. The officer still records
-the category, storage location and any verification notes the desk needs. If the
-report photo is kept, the existing public URL is reused instead of uploading a
-second copy; choosing a new file replaces it normally.
+`short_note` into the Item Name and private verification notes. The officer still
+records the category and storage location, and edits the private verification
+notes as needed. The date received defaults to today and is only changed when the
+item was handed in on an earlier day. If the report photo is kept, the existing public
+URL is reused instead of uploading a second copy; choosing a new file replaces it
+normally.
 
 Submitting calls `submit_staff_custody` with `p_found_report_id`. The RPC inserts
 the item and flips the report to `converted_at_intake` in one transaction. A
@@ -225,7 +259,7 @@ the insert back.
 ### Possible lost-item matches (US-16)
 
 `submit_staff_custody` returns the receipt reference and the new item's id, and
-the custody receipt uses that id to check the item against open lost-item
+the item receipt uses that id to check the item against open lost-item
 reports. The check is advisory: nothing is sent to the person who reported the
 loss, the item is not reserved, and a failed check leaves the item logged and
 the receipt valid. The officer calls the contact outside the system.
@@ -256,10 +290,26 @@ grant on the match or dismissal RPC, so the panel shows an explicit unavailable
 state and makes no call. Flags and contact detail live in memory for the life of
 the receipt only; nothing is written to client storage.
 
+## Item categories (#198)
+
+`src/lib/categories.js` is the single taxonomy: General, Electronics, Bags &
+Wallets, Documents / IDs, Keys, Personal Accessories, Clothing, Perishable /
+Food, Cash, Other. Intake, public browse, search and announcement drafts read
+it. `normalizeCategory()` maps the legacy `Document/ID` spelling and
+case/whitespace variants onto the canonical value and leaves an unknown label
+as typed, so older rows still render. `items.category` deliberately keeps no
+CHECK constraint: legacy rows and staff-typed values would block it.
+
+`Perishable / Food` shows its handling rules before submit: designated food
+shelf or fridge, held only until the counter closes today, photo still required,
+escalate unclaimed food to the officer-in-charge for disposal under food-safety
+rules. Announcement drafts add a same-day holding notice in English and
+Filipino. Perishable titles, photos and categories stay visible publicly.
+
 ## Announcement drafts (US-24)
 
-The custody receipt carries a ready-to-post announcement, editable and copyable
-in place. `src/lib/announcementDraft.js` builds it from the public title,
+The item receipt carries a ready-to-post announcement, editable and copyable
+in place. `src/lib/announcementDraft.js` builds it from the public item name,
 category, office and photo caption only — never the private `description`,
 `cash_amount`, storage location or finder/claimant fields. A sanitiser drops
 whole sentences containing money, serial and ID numbers, phone numbers, emails
