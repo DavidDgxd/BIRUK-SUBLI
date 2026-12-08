@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import SiteHeader from '../components/SiteHeader.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
@@ -76,9 +76,16 @@ export default function StaffItems() {
   }, [office, reloadKey]);
 
   // Debounce the network lookup. Held-item filtering stays instant because it
-  // runs in the client against the already office-scoped rows.
+  // runs in the client against the already office-scoped rows. Only a complete
+  // LR- code can ever trigger a lookup, so any other keystroke skips the timer
+  // and clears the pending lookup immediately.
   useEffect(() => {
     const next = query.trim();
+    if (!isLostReportCode(next)) {
+      setDebouncedQuery('');
+      return undefined;
+    }
+
     const timer = setTimeout(() => setDebouncedQuery(next), 250);
     return () => clearTimeout(timer);
   }, [query]);
@@ -129,7 +136,10 @@ export default function StaffItems() {
   }, [debouncedQuery, lookupAttempt]);
 
   const cleanQuery = query.trim();
-  const heldMatches = filterHeldItems(items, cleanQuery);
+  const heldMatches = useMemo(
+    () => filterHeldItems(items, cleanQuery),
+    [items, cleanQuery],
+  );
   const lostCode =
     isLostReportCode(cleanQuery) && lostLookupCode === cleanQuery;
   const loading = Boolean(office) && items === null;

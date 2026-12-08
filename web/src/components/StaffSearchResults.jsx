@@ -26,6 +26,21 @@ function HeldItemRow({ item }) {
             {item.category && <span>{item.category}</span>}
             {received && <span>Received {received}</span>}
           </span>
+          {item.storage_location && (
+            <span className="staff-item__storage">
+              <Icon name="inventory_2" size={16} />
+              {item.storage_location}
+            </span>
+          )}
+          {item.description?.trim() && (
+            <span className="staff-item__notes">
+              <Icon name="lock" size={16} />
+              <span>
+                <span className="visually-hidden">Private notes: </span>
+                {item.description.trim()}
+              </span>
+            </span>
+          )}
         </span>
         <Icon
           name="chevron_right"

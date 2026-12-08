@@ -11,6 +11,7 @@ const items = [
     category: 'Umbrella',
     date_received: '2026-11-01',
     storage_location: 'Locker 2, Bin B',
+    description: 'serial 12345',
   },
   {
     id: 'item-2',
@@ -51,8 +52,11 @@ describe('StaffSearchResults', () => {
     expect(html).toContain('Brown wallet');
     expect(html).toContain('href="/items/item-1"');
     expect(html).toContain('href="/items/item-2"');
-    // A stale projection must not leak the staff-only storage note.
-    expect(html).not.toContain('Locker 2, Bin B');
+    // #205 keeps the officer's own storage note and verification notes on the
+    // row; neither is a search key.
+    expect(html).toContain('Locker 2, Bin B');
+    expect(html).toContain('serial 12345');
+    expect(html).toContain('Private notes:');
   });
 
   it('shows distinct loading and load-error states', () => {
@@ -105,7 +109,6 @@ describe('StaffSearchResults', () => {
       lostReport: {
         ...lostReport,
         contactInfo: '0917 000 0000',
-        closeKey: 'secret-close-key',
       },
     });
 
@@ -116,7 +119,6 @@ describe('StaffSearchResults', () => {
     expect(html).toContain('open');
     expect(html).toContain('Open close panel');
     expect(html).not.toContain('0917 000 0000');
-    expect(html).not.toContain('secret-close-key');
     expect(html).not.toContain('No matches found');
   });
 

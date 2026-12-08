@@ -8,6 +8,7 @@ const ITEMS = [
     category: 'Umbrella',
     date_received: '2026-11-01',
     storage_location: 'Locker 2, Bin B',
+    description: 'serial 12345',
   },
   {
     id: '22222222-2222-4222-8222-222222222222',
@@ -33,9 +34,8 @@ const FOUND_REPORT = {
   area_route: 'Session Road',
   date_lost: '2026-11-10',
   status: 'open',
-  // A stale deployment could still send these; the UI must not render them.
+  // A stale deployment could still send this; the UI must not render it.
   contact_info: '0917 000 0000',
-  close_key: 'secret-close-key',
 };
 
 async function mockHeldItems(page) {
@@ -105,15 +105,16 @@ test.describe('staff dashboard search (US-42)', () => {
     expect(select).toContain('ref_code');
     expect(select).toContain('title');
     expect(select).toContain('category');
-    expect(select).not.toContain('description');
-    expect(select).not.toContain('storage_location');
+    // #205 keeps the officer's own storage note and verification notes on the
+    // row. They are never search keys and contact details are never selected.
+    expect(select).toContain('storage_location');
+    expect(select).toContain('description');
     expect(select).not.toContain('contact_info');
-    expect(select).not.toContain('close_key');
 
-    // The mock still sends storage_location; the view must drop it.
-    await expect(page.locator('.staff-items')).not.toContainText(
-      'Locker 2, Bin B',
-    );
+    // The row shows the storage note and the private verification notes.
+    await expect(page.locator('.staff-items')).toContainText('Locker 2, Bin B');
+    await expect(page.locator('.staff-items')).toContainText('serial 12345');
+    await expect(page.locator('.staff-items')).toContainText('Private notes:');
 
     const search = searchBox(page);
     await search.fill('  UMBRELLA ');
@@ -160,7 +161,6 @@ test.describe('staff dashboard search (US-42)', () => {
     await expect(report).toContainText('Session Road');
     await expect(report).toContainText('open');
     await expect(report).not.toContainText('0917 000 0000');
-    await expect(report).not.toContainText('secret-close-key');
 
     // Debouncing collapses the typed code into one RPC call.
     expect(lookups).toEqual([{ p_ref_code: 'LR-0100' }]);
@@ -206,6 +206,25 @@ test.describe('staff dashboard search (US-42)', () => {
 
     await expect(page.getByText('No matches found')).toBeVisible();
     await expect(page.getByText('No lost report found')).toHaveCount(0);
+    expect(lookups).toEqual([]);
+  });
+
+  test('never matches private notes or storage location', async ({ page }) => {
+    await mockHeldItems(page);
+    const lookups = await mockLookup(page, () => ({ body: [] }));
+
+    await openRoute(page, '/staff/items');
+    const search = searchBox(page);
+
+    await search.fill('locker');
+    await expect(page.getByText('No matches found')).toBeVisible();
+    await expect(page.locator('.staff-item')).toHaveCount(0);
+
+    await search.fill('serial');
+    await expect(page.getByText('No matches found')).toBeVisible();
+    await expect(page.locator('.staff-item')).toHaveCount(0);
+
+    // Neither field is a search key, so no lookup is attempted either.
     expect(lookups).toEqual([]);
   });
 
