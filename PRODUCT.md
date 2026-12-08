@@ -36,8 +36,7 @@ contracted or committed by the University.
 
 - **Finders and losers (no account).** Anyone can search the shared index by
   text or photo, browse recent items, or file a lost or found report. Filing a
-  lost report returns a reference code to bring to the counter; closure is
-  handled by staff when the citizen quotes that code.
+  report returns a reference code and a private close link.
 - **Office counters (shared login).** Each participating office signs in with
   one shared counter account, not per-person accounts. Counter staff log items
   into custody, see the items their office holds, and record a release against
