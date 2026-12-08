@@ -587,7 +587,10 @@ create table if not exists public.items (
     -- Never returned by match_items — the public sees the title + category only,
     -- so a claimant cannot read the marks and use them to pass the desk check.
     description text not null,
-    category text not null default 'General',          -- Classification ('General', 'Cash', 'Document/ID')
+    -- Free-text classification. The canonical list lives in
+    -- web/src/lib/categories.js and includes 'Perishable / Food'. There is no
+    -- CHECK constraint: legacy rows keep older spellings and unknown labels.
+    category text not null default 'General',
     status text not null default 'held' check (
         -- 'held': in municipal custody and searchable
         -- 'released': returned to owner in person

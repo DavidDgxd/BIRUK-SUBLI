@@ -2422,6 +2422,37 @@ textarea {
   margin-block-start: var(--space-1);
 }
 
+/* Perishable / Food handling guidance shown at intake (#198). */
+.handling-notice {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--warning-wash);
+  color: var(--ink);
+}
+
+.handling-notice__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-strong);
+}
+
+.handling-notice__title .icon {
+  flex: none;
+  color: var(--warning);
+}
+
+.handling-notice__list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
 @media (min-width: 60rem) {
   .staff-intake {
     grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr);

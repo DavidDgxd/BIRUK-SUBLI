@@ -244,10 +244,12 @@ PII). The queue is intentionally not scoped to one office — the finder can han
 the item in at any participating counter.
 
 Selecting a report copies its `image_url` into the photo preview and its
-`short_note` into the Item Name and private notes. The officer still records
-the category, storage location and any verification notes the desk needs. If the
-report photo is kept, the existing public URL is reused instead of uploading a
-second copy; choosing a new file replaces it normally.
+`short_note` into the Item Name and private verification notes. The officer still
+records the category and storage location, and edits the private verification
+notes as needed. The date received defaults to today and is only changed when the
+item was handed in on an earlier day. If the report photo is kept, the existing public
+URL is reused instead of uploading a second copy; choosing a new file replaces it
+normally.
 
 Submitting calls `submit_staff_custody` with `p_found_report_id`. The RPC inserts
 the item and flips the report to `converted_at_intake` in one transaction. A
@@ -257,7 +259,7 @@ the insert back.
 ### Possible lost-item matches (US-16)
 
 `submit_staff_custody` returns the receipt reference and the new item's id, and
-the custody receipt uses that id to check the item against open lost-item
+the item receipt uses that id to check the item against open lost-item
 reports. The check is advisory: nothing is sent to the person who reported the
 loss, the item is not reserved, and a failed check leaves the item logged and
 the receipt valid. The officer calls the contact outside the system.
@@ -288,10 +290,26 @@ grant on the match or dismissal RPC, so the panel shows an explicit unavailable
 state and makes no call. Flags and contact detail live in memory for the life of
 the receipt only; nothing is written to client storage.
 
+## Item categories (#198)
+
+`src/lib/categories.js` is the single taxonomy: General, Electronics, Bags &
+Wallets, Documents / IDs, Keys, Personal Accessories, Clothing, Perishable /
+Food, Cash, Other. Intake, public browse, search and announcement drafts read
+it. `normalizeCategory()` maps the legacy `Document/ID` spelling and
+case/whitespace variants onto the canonical value and leaves an unknown label
+as typed, so older rows still render. `items.category` deliberately keeps no
+CHECK constraint: legacy rows and staff-typed values would block it.
+
+`Perishable / Food` shows its handling rules before submit: designated food
+shelf or fridge, held only until the counter closes today, photo still required,
+escalate unclaimed food to the officer-in-charge for disposal under food-safety
+rules. Announcement drafts add a same-day holding notice in English and
+Filipino. Perishable titles, photos and categories stay visible publicly.
+
 ## Announcement drafts (US-24)
 
-The custody receipt carries a ready-to-post announcement, editable and copyable
-in place. `src/lib/announcementDraft.js` builds it from the public title,
+The item receipt carries a ready-to-post announcement, editable and copyable
+in place. `src/lib/announcementDraft.js` builds it from the public item name,
 category, office and photo caption only — never the private `description`,
 `cash_amount`, storage location or finder/claimant fields. A sanitiser drops
 whole sentences containing money, serial and ID numbers, phone numbers, emails
