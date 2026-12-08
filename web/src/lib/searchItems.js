@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js';
 import { embedImage, embedQuery, embedText, SearchError } from './aiService.js';
+import { normalizeCategory } from './categories.js';
 import { DOCUMENT_TITLE, isCashItem, isDocumentCategory } from './publicMasking.js';
 
 // Confidence tiers passed to match_items_two_tower, plus the best/possible
@@ -78,7 +79,9 @@ function isMaskedCategory(category) {
  */
 export function maskSearchItem(item) {
   const cash = isCashItem({ category: item?.category });
-  if (!cash && !isDocumentCategory(item?.category)) return item;
+  if (!cash && !isDocumentCategory(item?.category)) {
+    return { ...item, category: normalizeCategory(item?.category) };
+  }
   return {
     ...item,
     title: cash ? 'Cash' : DOCUMENT_TITLE,

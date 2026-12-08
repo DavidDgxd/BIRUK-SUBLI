@@ -22,7 +22,7 @@ function formatFoundDate(value) {
  * A finder can submit the report before walking to a counter. When they arrive,
  * the officer picks that report here instead of retyping the note or asking the
  * finder to upload the photo again. Selecting a row only pre-fills the form;
- * the officer still reviews and confirms the custody record.
+ * the officer still reviews and confirms the item record.
  */
 export default function PendingSelfReports({
   selectedId,
@@ -124,8 +124,8 @@ export default function PendingSelfReports({
         )}
       </div>
       <p className="pending-reports__hint" id={queueLabel}>
-        If the finder already reported online, select it to copy their photo and
-        note into the intake form.
+        If the finder already reported the item online, select the report to
+        copy their photo and private verification notes into the form.
       </p>
 
       {loadError && (
@@ -151,7 +151,7 @@ export default function PendingSelfReports({
 
       {!loading && !loadError && reports.length === 0 && (
         <p className="pending-reports__empty">
-          No pending self-reports. Start the intake form below.
+          No pending self-reports yet. Record the item in the form below.
         </p>
       )}
 

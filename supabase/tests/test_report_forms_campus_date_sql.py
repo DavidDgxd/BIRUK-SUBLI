@@ -54,7 +54,10 @@ class ReportFormsCampusDateTests(unittest.TestCase):
     def test_migration_keeps_signatures_and_public_grants(self):
         sql = read(MIGRATION_SQL)
         self.assertNotIn("drop function", sql)
-        self.assertIn("returns table (ref_code text, close_key text)", sql)
+        # The receipt shape is checked where it last ships: the schema mirror
+        # returns ref_code only (issue #193 removed close_key).
+        schema = read(SCHEMA_SQL)
+        self.assertIn("returns table (ref_code text)", last_definition(schema, "submit_lost_report"))
         self.assertIn("returns text", sql)
         for name in CHECKS:
             args = "(text, text, date, text, text, vector)"
