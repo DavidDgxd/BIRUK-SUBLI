@@ -172,11 +172,15 @@ The legacy halves are averaged with `combineEmbeddings`; the per-modality
 vectors are sent as `p_text_embedding` and `p_image_embedding` (issue #151).
 The RPC then stores the report and returns the `ref_code` shown on the confirmation screen.
 
+The confirmation shows **only** the reference code and guidance to bring or
+quote it at the Security Office counter. There is no private close link, no copy
+button and no close key (issue #193). See [Closing a lost report](#closing-a-lost-report).
+
 The RPC exists because `lost_reports` has an INSERT policy for `anon` but **no
 SELECT policy** (`contact_info` is staff-visible PII, so an anon SELECT policy
 would leak every report). Without SELECT, PostgREST cannot return the inserted
 row, so a plain insert can never hand back the `ref_code`. The SECURITY DEFINER
-function inserts and returns only that code.
+function inserts and returns only that code (`returns table (ref_code text)`).
 
 The photo is used for matching only — it is never uploaded and `image_url` is
 inserted as null. If the photo cannot be embedded within 8 seconds, the report is
@@ -202,6 +206,30 @@ filed and the photo still stored — it simply matches on text alone.
 
 `found_reports.embedding` is nullable, so rows logged by hand without a vector
 remain valid.
+
+## Closing a lost report
+
+Closing is **staff-only** (issue #193, superseding US-33). A citizen closes a
+report by quoting their reference code at the Security Office counter; the
+office looks the report up and closes it from the counter panel on
+`/staff/items`:
+
+- `staff_lookup_lost_report(p_ref_code)` projects only the ref code, description,
+  area, date and status — never `contact_info`.
+- `staff_close_lost_report(p_ref_code)` closes only an `open` report, records
+  `closed_at` and `closed_by = 'staff'`, and is idempotent for a report that is
+  already closed. Both require a signed-in active office or the `central_admin`
+  claim.
+
+There is no public `/close-report` route, no close link and no `close_key`
+column. The US-33 public self-close RPC `close_lost_report_by_key` was dropped
+by `supabase/migrations/20261204120000_issue193_retire_public_close.sql`, which
+also removes the `close_key` column. Only the staff RPCs write `closed_by` now;
+the `'self'` value stays valid in the check so pre-#193 rows keep their original
+attribution instead of being rewritten. An
+old `/close-report?ref=…&key=…` link now falls through to the "Page not found"
+placeholder and closes nothing. Once a report is closed it is excluded from
+reverse matching by its `closed_at` guard.
 
 ## Drop-off offices (`/offices`)
 

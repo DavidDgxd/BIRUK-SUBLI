@@ -5,7 +5,6 @@ import FieldLabel from './FieldLabel.jsx';
 import PhotoDropzone from './PhotoDropzone.jsx';
 import {
   MAX_DAYS_AGO,
-  buildCloseLink,
   lostDateError,
   lostDateWindow,
   submitLostReport,
@@ -29,8 +28,10 @@ const ERROR_COPY = {
  * Public lost-item report form. No account needed.
  *
  * On success it shows the reference code the database generated. Reports are
- * matched against held items behind the scenes; staff quote the code at the
- * counter, which is why it is the one thing we must give back.
+ * matched against held items behind the scenes; the citizen brings the code to
+ * the Security Office counter, which is why it is the one thing we must give
+ * back. Closure is staff-only (issue #193): the confirmation shows no close
+ * link and no close key.
  */
 export default function LostReportForm({ onReceiptChange }) {
   const [description, setDescription] = useState('');
@@ -42,15 +43,13 @@ export default function LostReportForm({ onReceiptChange }) {
   // The server refused the date (its campus clock can disagree with ours).
   const [dateRejected, setDateRejected] = useState(false);
   const [status, setStatus] = useState('idle'); // 'idle' | 'submitting' | 'done'
-  const [receipt, setReceipt] = useState(null); // { refCode, closeKey, usedPhoto }
-  const [copyState, setCopyState] = useState('idle'); // 'idle' | 'copied' | 'fallback'
+  const [receipt, setReceipt] = useState(null); // { refCode, usedPhoto }
 
   const descriptionRef = useRef(null);
   const areaRouteRef = useRef(null);
   const dateLostRef = useRef(null);
   const fileInputRef = useRef(null);
   const receiptRef = useRef(null);
-  const closeLinkRef = useRef(null);
   const controllerRef = useRef(null);
 
   const descriptionId = useId();
@@ -65,8 +64,6 @@ export default function LostReportForm({ onReceiptChange }) {
   const photoId = useId();
   const photoHintId = useId();
   const errorId = useId();
-  const closeLinkId = useId();
-  const closeLinkHintId = useId();
   const receiptTitleId = useId();
 
   // Release the preview URL when the photo is replaced, removed or unmounted.
@@ -164,26 +161,7 @@ export default function LostReportForm({ onReceiptChange }) {
     }
   }
 
-  async function handleCopyLink(closeLink) {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
-      await navigator.clipboard.writeText(closeLink);
-      setCopyState('copied');
-    } catch {
-      // Clipboard access can be denied by the browser. Selecting the field
-      // leaves the link ready for the keyboard shortcut instead.
-      setCopyState('fallback');
-      closeLinkRef.current?.focus();
-      closeLinkRef.current?.select();
-    }
-  }
-
   if (status === 'done' && receipt) {
-    const closeLink = buildCloseLink({
-      refCode: receipt.refCode,
-      closeKey: receipt.closeKey,
-    });
-
     return (
       <section
         className="state state--success receipt-panel"
@@ -202,58 +180,12 @@ export default function LostReportForm({ onReceiptChange }) {
               </p>
             </dd>
           </div>
-          <div className="receipt-details__row">
-            <dt>
-              <label htmlFor={closeLinkId}>Private close link</label>
-            </dt>
-            <dd>
-              <input
-                id={closeLinkId}
-                ref={closeLinkRef}
-                className="field__control receipt-link"
-                type="text"
-                readOnly
-                value={closeLink}
-                aria-describedby={closeLinkHintId}
-                onFocus={(event) => event.target.select()}
-              />
-              <p className="field__hint" id={closeLinkHintId}>
-                Anyone with this link can close the report. Keep it private.
-              </p>
-            </dd>
-          </div>
         </dl>
 
-        <div className="receipt-copy">
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => handleCopyLink(closeLink)}
-          >
-            <Icon name="content_copy" />
-            {copyState === 'copied' ? 'Copied!' : 'Copy close link'}
-          </button>
-          <p className="receipt-copy__status" role="status" aria-live="polite">
-            {copyState === 'fallback'
-              ? 'Copy is blocked here. The link is selected — press Ctrl+C or Cmd+C.'
-              : copyState === 'copied'
-                ? 'Private close link copied.'
-                : ''}
-          </p>
-        </div>
-
-        <p className="receipt-warning">
-          <Icon name="warning" />
-          <span>
-            Save this link and reference code now. The private close link is
-            shown only once and cannot be recovered. Once you find your item,
-            open the link and confirm to stop new matches.
-          </span>
-        </p>
-
         <p className="state__text">
-          Keep this reference code. Staff will ask for it when an item matching
-          your description is handed in at a counter.
+          Keep this reference code. Bring it with you or quote it at the
+          Security Office counter. Staff will ask for it to hand over a matching
+          item or, once you have found yours, to close your report.
         </p>
         {photo && !receipt.usedPhoto && (
           <p className="state__text">
@@ -389,7 +321,9 @@ export default function LostReportForm({ onReceiptChange }) {
         />
         <p className="field__hint" id={contactHintId}>
           Only counter staff can see this. It is used to reach you if your item
-          turns up.
+          turns up. If you leave this empty, we can&rsquo;t contact you. Check
+          the search yourself, or ask at the counter with your LR- reference
+          code.
         </p>
       </div>
 
