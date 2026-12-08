@@ -1,0 +1,7 @@
+# Production hostname. The A record must point at the server and stay
+# DNS-only (grey cloud) in Cloudflare so Caddy can answer the HTTP-01
+# challenge. Caddy renews the certificate automatically.
+api.biruk-subli.edaquino.com {
+	encode gzip
+	reverse_proxy ai:8000
+}

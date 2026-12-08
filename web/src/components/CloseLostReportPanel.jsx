@@ -18,14 +18,14 @@ function formatDate(value) {
 }
 
 /*
- * Counter fallback for a citizen who lost the private close link (US-33).
+ * Counter closure for a citizen who brings or quotes their reference code.
  *
  * The officer enters the reference code printed on the citizen's receipt and
- * can close an open report without the secret key. The RPC re-checks that the
- * caller is a signed-in active office (or the central admin); this panel is
- * only a convenience, never the security boundary.
+ * can close an open report for them. The RPC re-checks that the caller is a
+ * signed-in active office (or the central admin); this panel is only a
+ * convenience, never the security boundary.
  *
- * Lookup never returns close_key, and the closure always needs an explicit
+ * Lookup returns no contact details, and the closure always needs an explicit
  * confirmation click.
  */
 export default function CloseLostReportPanel({ prefill = null }) {
@@ -144,8 +144,8 @@ export default function CloseLostReportPanel({ prefill = null }) {
         </h2>
       </div>
       <p className="counter-close__hint" id={`${headingId}-hint`}>
-        If a citizen has their reference code but lost the private close link,
-        look the report up here and close it for them.
+        When a citizen brings or quotes their reference code and needs their
+        lost report closed, look it up here and close it for them.
       </p>
 
       <form

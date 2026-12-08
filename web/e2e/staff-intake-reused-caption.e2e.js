@@ -65,6 +65,10 @@ async function mockReport(page, onConvert = () => {}) {
 async function fillRequiredFields(page) {
   await page.getByLabel('Category').selectOption('General');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  // #212: the caption fills Item Name only, so the notes must be typed.
+  await page
+    .getByLabel('Private verification notes')
+    .fill('Wooden handle, small tear near the canopy.');
 }
 
 test.describe('staff intake reused-photo caption', () => {
@@ -92,17 +96,22 @@ test.describe('staff intake reused-photo caption', () => {
     expect((await captionRequest).status()).toBe(200);
 
     await expect(
-      page.getByText('Suggested description from the photo'),
+      page.getByText('Suggested item name from the photo'),
     ).toBeVisible();
     await expect(page.locator('.caption-suggestion__text')).toHaveText(
       suggestion,
     );
 
+    // Prefilled reports keep their note in both fields; the caption never
+    // overwrites a staffer-facing value until explicitly accepted.
+    const itemName = page.getByLabel('Item Name');
     const notes = page.getByLabel('Private verification notes');
+    await expect(itemName).toHaveValue(REPORT.short_note);
     await expect(notes).toHaveValue(REPORT.short_note);
 
     await page.getByRole('button', { name: 'Use this description' }).click();
-    await expect(notes).toHaveValue(suggestion);
+    await expect(itemName).toHaveValue(suggestion);
+    await expect(notes).toHaveValue(REPORT.short_note);
 
     await fillRequiredFields(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
@@ -157,6 +166,7 @@ test.describe('staff intake reused-photo caption', () => {
     await expect(page.getByText('We could not read this photo.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.locator('.form-error')).toHaveCount(0);
+    await expect(page.getByLabel('Item Name')).toHaveValue(REPORT.short_note);
     await expect(page.getByLabel('Private verification notes')).toHaveValue(
       REPORT.short_note,
     );
@@ -168,10 +178,12 @@ test.describe('staff intake reused-photo caption', () => {
     await expect(page.locator('.caption-suggestion__text')).toHaveText(
       suggestion,
     );
+    await expect(page.getByLabel('Item Name')).toHaveValue(REPORT.short_note);
     await expect(page.getByLabel('Private verification notes')).toHaveValue(
       REPORT.short_note,
     );
     await page.getByRole('button', { name: 'Use this description' }).click();
+    await expect(page.getByLabel('Item Name')).toHaveValue(suggestion);
 
     await fillRequiredFields(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
@@ -257,11 +269,11 @@ test.describe('staff intake reused-photo caption', () => {
     });
   });
 
-  test('submits the accepted caption after the staffer edits the notes', async ({
+  test('submits the accepted caption after the staffer edits the item name', async ({
     page,
   }) => {
     const suggestion = 'A black folding umbrella with a wooden handle.';
-    const editedNotes = `${suggestion} Scratch on the handle.`;
+    const editedName = 'Folding umbrella, black, scratched handle';
     const submissions = [];
 
     await mockReport(page, (body) => submissions.push(body));
@@ -281,10 +293,10 @@ test.describe('staff intake reused-photo caption', () => {
 
     await page.getByRole('button', { name: 'Use this description' }).click();
 
-    const notes = page.getByLabel('Private verification notes');
-    await expect(notes).toHaveValue(suggestion);
-    await notes.fill(editedNotes);
-    await expect(notes).toHaveValue(editedNotes);
+    const itemName = page.getByLabel('Item Name');
+    await expect(itemName).toHaveValue(suggestion);
+    await itemName.fill(editedName);
+    await expect(itemName).toHaveValue(editedName);
 
     await fillRequiredFields(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
@@ -293,7 +305,7 @@ test.describe('staff intake reused-photo caption', () => {
     expect(submissions).toHaveLength(1);
     expect(submissions[0]).toMatchObject({
       p_found_report_id: REPORT.id,
-      p_description: editedNotes,
+      p_title: editedName,
       p_ai_caption: suggestion,
     });
   });

@@ -5,10 +5,12 @@ import SiteFooter from '../components/SiteFooter.jsx';
 import FinderPayoutForm from '../components/FinderPayoutForm.jsx';
 import { PayoutReceipt, ReleaseRecord } from '../components/CustodyRecord.jsx';
 import Icon from '../components/Icon.jsx';
+import PrivateNotes from '../components/PrivateNotes.jsx';
 import { useStaffAuth } from '../context/StaffAuthContext.jsx';
 import { fetchCustodyRecord } from '../lib/itemCustody.js';
 import { fetchPublicItem } from '../lib/itemDetails.js';
 import { releaseItemAtCounter } from '../lib/itemRelease.js';
+import { fetchPrivateNotes } from '../lib/staffItems.js';
 import {
   art720Reward,
   isRewardDateDue,
@@ -101,6 +103,7 @@ export default function ItemDetails() {
   const [paidOut, setPaidOut] = useState(null);
   const [cashHolding, setCashHolding] = useState(null); // { itemId, isCash, cashAmount, rewardDate, finderName, failed }
   const [custody, setCustody] = useState(null); // { key, record } or { key, error }
+  const [privateNotes, setPrivateNotes] = useState(null); // { itemId, notes } or { itemId, failed }
   const headingRef = useRef(null);
   const transferNoteRef = useRef(null);
   const transferFocusPendingRef = useRef(false);
@@ -259,6 +262,38 @@ export default function ItemDetails() {
     item.status === 'held' &&
     item.holding_office_id === staffOffice.id,
   );
+
+  // #205: the office holding the item reads its private verification notes,
+  // on the live item and on a closed item's custody record alike. The items
+  // RLS policy is what limits the read; this only avoids asking needlessly.
+  const notesItemId =
+    (item && staffOffice && item.holding_office_id === staffOffice.id
+      ? item.id
+      : null) ??
+    custodyRecord?.id ??
+    null;
+
+  useEffect(() => {
+    if (!notesItemId) return undefined;
+
+    const controller = new AbortController();
+    fetchPrivateNotes(notesItemId, controller.signal)
+      .then((notes) => {
+        if (!controller.signal.aborted) {
+          setPrivateNotes({ itemId: notesItemId, notes });
+        }
+      })
+      .catch((notesError) => {
+        if (controller.signal.aborted || notesError.name === 'AbortError') return;
+        if (import.meta.env.DEV) console.error('[ItemDetails] notes', notesError);
+        setPrivateNotes({ itemId: notesItemId, failed: true });
+      });
+
+    return () => controller.abort();
+  }, [notesItemId]);
+
+  const notesState =
+    notesItemId && privateNotes?.itemId === notesItemId ? privateNotes : null;
 
   // Cash released to its owner owes the finder one-tenth (Civil Code Art. 720,
   // US-28). The public projection leaves the amount out, so the holding office
@@ -580,6 +615,8 @@ export default function ItemDetails() {
                 </p>
               </div>
 
+              {notesState && <PrivateNotes state={notesState} />}
+
               {custodyRecord.payout && (
                 <PayoutReceipt payout={custodyRecord.payout} />
               )}
@@ -711,6 +748,8 @@ export default function ItemDetails() {
                   </ul>
                 </section>
               </div>
+
+              {notesState && <PrivateNotes state={notesState} />}
 
               {paidOut && <PayoutReceipt payout={paidOut} />}
 

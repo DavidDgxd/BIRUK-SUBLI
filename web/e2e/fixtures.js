@@ -196,7 +196,6 @@ export const ROUTES = [
   { path: '/browse', role: null },
   { path: '/report/lost', role: null },
   { path: '/report/found', role: null },
-  { path: '/close-report', role: null },
   { path: '/offices', role: null },
   { path: '/staff/login', role: null },
   { path: '/staff/intake', role: 'office' },

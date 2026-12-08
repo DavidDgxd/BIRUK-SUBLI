@@ -31,11 +31,11 @@ export function isLostReportCode(value) {
 /**
  * Client-side filter for the office-scoped held-items list (US-42).
  *
- * Only fields already present in the staff projection are matched — title,
+ * Only fields the counter uses to identify an item are matched — title,
  * reference code and category. The staff-only `description` (verification
- * notes) and `storage_location` are neither selected nor used as search keys,
- * so typing a private mark cannot confirm that an item exists. Matching is
- * case-insensitive and ignores leading, trailing or repeated whitespace.
+ * notes) and `storage_location` are shown on the row but never used as search
+ * keys, so typing a private mark cannot confirm that an item exists. Matching
+ * is case-insensitive and ignores leading, trailing or repeated whitespace.
  */
 export function filterHeldItems(items, query) {
   const rows = Array.isArray(items) ? items : [];
@@ -53,14 +53,18 @@ export function filterHeldItems(items, query) {
 /**
  * Every item currently held by one office (US-31). Staff sessions can read the
  * items table directly; anonymous visitors cannot, so this list stays behind
- * the counter gate. The projection carries only the fields the counter needs
- * to identify an item (US-42): no private verification notes, storage notes,
- * contact details or close keys.
+ * the counter gate. Storage location and the private verification notes
+ * (`description`, #205) are deliberately included because this is the
+ * officer's own working view, not the public catalogue. Neither field is a
+ * search key (US-42), and the query never asks for contact details or close
+ * keys.
  */
 export async function listHeldItems({ officeId, signal }) {
   let query = supabase
     .from('items')
-    .select('id, ref_code, title, category, date_received')
+    .select(
+      'id, ref_code, title, category, date_received, storage_location, description',
+    )
     .eq('holding_office_id', officeId)
     .eq('status', 'held')
     .order('date_received', { ascending: false })
@@ -72,4 +76,28 @@ export async function listHeldItems({ officeId, signal }) {
   if (error) throw new StaffItemsError('db', error.message);
 
   return data ?? [];
+}
+
+/**
+ * The private verification notes for one item (#205), or null when none were
+ * recorded. Staff check a claimant's description against them before release.
+ *
+ * Only the office holding the item can read them: the items RLS policy (#163)
+ * returns no row to another office, the central admin or a signed-out visitor,
+ * so they get null too. get_item_public never returns the notes.
+ */
+export async function fetchPrivateNotes(itemId, signal) {
+  let query = supabase
+    .from('items')
+    .select('description')
+    .eq('id', itemId)
+    .maybeSingle();
+
+  if (signal) query = query.abortSignal(signal);
+
+  const { data, error } = await query;
+  if (error) throw new StaffItemsError('db', error.message);
+
+  const notes = data?.description?.trim();
+  return notes ? notes : null;
 }

@@ -134,7 +134,7 @@ test.describe('staff intake prefill (US-10)', () => {
     ).toBe(true);
 
     await expect(
-      page.getByText('No pending self-reports. Start the intake form below.'),
+      page.getByText('No pending self-reports yet. Record the item in the form below.'),
     ).toBeVisible();
   });
 

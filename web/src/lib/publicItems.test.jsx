@@ -43,6 +43,12 @@ describe('public item browse', () => {
       expect(normalizePublicItem(row('id', { title: 'Juan Dela Cruz ID', category, image_url: 'id.jpg' }))).toMatchObject({ title: 'Documents / IDs', image_url: null });
     }
   });
+  it('keeps perishable food public and normalises legacy spellings', () => {
+    expect(normalizePublicItem(row('food', { title: 'Chicken sandwich', category: 'Perishable / Food', image_url: 'food.jpg' }))).toMatchObject({ title: 'Chicken sandwich', category: 'Perishable / Food', image_url: 'food.jpg' });
+    expect(normalizePublicItem(row('legacy-food', { category: 'Food' })).category).toBe('Perishable / Food');
+    expect(normalizePublicItem(row('legacy-unknown', { category: 'Umbrella' })).category).toBe('Umbrella');
+    expect(normalizePublicItem(row('blank', { category: null })).category).toBe('General');
+  });
   it('executes the get_item_public projection for both spellings', () => {
     for (const category of DOC) {
       expect(sqlProjection({ category, title: 'Juan Dela Cruz ID', image_url: 'id.jpg' })).toEqual({ title: 'Documents / IDs', image_url: null });

@@ -6,30 +6,32 @@ vi.mock('./supabase.js', () => ({ supabase: { from } }));
 
 import {
   StaffItemsError,
+  fetchPrivateNotes,
   filterHeldItems,
   isLostReportCode,
   listHeldItems,
 } from './staffItems.js';
 
 /** A thenable chain mirroring the Supabase query builder. */
-function queryBuilder(result) {
-  const builder = {
-    select: vi.fn(() => builder),
-    eq: vi.fn(() => builder),
-    order: vi.fn(() => builder),
-    abortSignal: vi.fn(() => builder),
+function chain(result) {
+  const query = {
+    select: vi.fn(() => query),
+    eq: vi.fn(() => query),
+    order: vi.fn(() => query),
+    maybeSingle: vi.fn(() => query),
+    abortSignal: vi.fn(() => query),
     then: (resolve, reject) => Promise.resolve(result).then(resolve, reject),
   };
-  return builder;
+  return query;
 }
 
 describe('listHeldItems', () => {
   beforeEach(() => from.mockReset());
 
-  it('scopes the query to the office and held status, with a safe projection', async () => {
+  it('scopes the query to the office and held status, with the staff projection', async () => {
     const rows = [{ id: 'item-1', ref_code: 'BS-0001' }];
-    const builder = queryBuilder({ data: rows, error: null });
-    from.mockReturnValue(builder);
+    const query = chain({ data: rows, error: null });
+    from.mockReturnValue(query);
     const signal = new AbortController().signal;
 
     await expect(
@@ -37,29 +39,29 @@ describe('listHeldItems', () => {
     ).resolves.toBe(rows);
 
     expect(from).toHaveBeenCalledWith('items');
-    expect(builder.select).toHaveBeenCalledWith(
-      'id, ref_code, title, category, date_received',
+    expect(query.select).toHaveBeenCalledWith(
+      'id, ref_code, title, category, date_received, storage_location, description',
     );
-    expect(builder.select.mock.calls[0][0]).not.toMatch(
-      /description|contact_info|close_key|storage_location/,
-    );
-    expect(builder.eq).toHaveBeenNthCalledWith(
+    // #205 keeps the officer's own storage note and verification notes visible;
+    // contact details and close keys are never part of this projection.
+    expect(query.select.mock.calls[0][0]).not.toMatch(/contact_info|close_key/);
+    expect(query.eq).toHaveBeenNthCalledWith(
       1,
       'holding_office_id',
       'UB_SECURITY',
     );
-    expect(builder.eq).toHaveBeenNthCalledWith(2, 'status', 'held');
-    expect(builder.order).toHaveBeenNthCalledWith(1, 'date_received', {
+    expect(query.eq).toHaveBeenNthCalledWith(2, 'status', 'held');
+    expect(query.order).toHaveBeenNthCalledWith(1, 'date_received', {
       ascending: false,
     });
-    expect(builder.order).toHaveBeenNthCalledWith(2, 'ref_code', {
+    expect(query.order).toHaveBeenNthCalledWith(2, 'ref_code', {
       ascending: false,
     });
-    expect(builder.abortSignal).toHaveBeenCalledWith(signal);
+    expect(query.abortSignal).toHaveBeenCalledWith(signal);
   });
 
   it('returns an empty list when the database sends no rows', async () => {
-    from.mockReturnValue(queryBuilder({ data: null, error: null }));
+    from.mockReturnValue(chain({ data: null, error: null }));
 
     await expect(listHeldItems({ officeId: 'UB_SECURITY' })).resolves.toEqual(
       [],
@@ -68,7 +70,7 @@ describe('listHeldItems', () => {
 
   it('wraps a database failure in StaffItemsError', async () => {
     from.mockReturnValue(
-      queryBuilder({ data: null, error: { message: 'connection refused' } }),
+      chain({ data: null, error: { message: 'connection refused' } }),
     );
 
     await expect(
@@ -127,7 +129,9 @@ describe('filterHeldItems', () => {
   });
 
   it('collapses repeated whitespace in the query and the item text', () => {
-    expect(filterHeldItems([{ title: 'Blue   umbrella' }], ' blue umbrella ')).toHaveLength(1);
+    expect(
+      filterHeldItems([{ title: 'Blue   umbrella' }], ' blue umbrella '),
+    ).toHaveLength(1);
   });
 
   it('does not search private notes or storage location', () => {
@@ -157,5 +161,46 @@ describe('isLostReportCode', () => {
     expect(isLostReportCode('umbrella')).toBe(false);
     expect(isLostReportCode('')).toBe(false);
     expect(isLostReportCode(null)).toBe(false);
+  });
+});
+
+describe('fetchPrivateNotes', () => {
+  beforeEach(() => from.mockReset());
+
+  it('reads only the description of one item, trimmed', async () => {
+    const query = chain({
+      data: { description: '  red seal, torn corner \n' },
+      error: null,
+    });
+    from.mockReturnValue(query);
+    const signal = new AbortController().signal;
+
+    await expect(fetchPrivateNotes('item-1', signal)).resolves.toBe(
+      'red seal, torn corner',
+    );
+
+    expect(from).toHaveBeenCalledWith('items');
+    expect(query.select).toHaveBeenCalledWith('description');
+    expect(query.eq).toHaveBeenCalledWith('id', 'item-1');
+    expect(query.maybeSingle).toHaveBeenCalled();
+    expect(query.abortSignal).toHaveBeenCalledWith(signal);
+  });
+
+  it('returns null when RLS hides the row from this session', async () => {
+    from.mockReturnValue(chain({ data: null, error: null }));
+    await expect(fetchPrivateNotes('item-1')).resolves.toBeNull();
+  });
+
+  it('returns null when no notes were recorded', async () => {
+    from.mockReturnValue(chain({ data: { description: '   ' }, error: null }));
+    await expect(fetchPrivateNotes('item-1')).resolves.toBeNull();
+  });
+
+  it('wraps a database error', async () => {
+    from.mockReturnValue(chain({ data: null, error: { message: 'boom' } }));
+    await expect(fetchPrivateNotes('item-1')).rejects.toMatchObject({
+      name: 'StaffItemsError',
+      code: 'db',
+    });
   });
 });

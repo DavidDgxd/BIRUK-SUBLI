@@ -276,3 +276,28 @@ describe('Cash and Documents / IDs announcements (#106)', () => {
     expect(general).toContain('Copy photo');
   });
 });
+
+describe('Perishable / Food announcements (#198)', () => {
+  it('adds the short holding notice and keeps the photo caption', () => {
+    const drafts = buildAnnouncementDrafts({
+      ...ITEM,
+      title: 'Chicken sandwich',
+      category: 'Perishable / Food',
+      aiCaption: 'A chicken sandwich in a paper bag.',
+      aiCaptionTl: 'Isang chicken sandwich sa paper bag.',
+    });
+    expect(drafts.en).toContain('Category: Perishable / Food');
+    expect(drafts.en).toContain(
+      'held only until the counter closes today',
+    );
+    expect(drafts.en).toContain('chicken sandwich in a paper bag');
+    expect(drafts.tl).toContain('Kategorya: Perishable / Food');
+    expect(drafts.tl).toContain('Mabilis masirang bagay');
+  });
+
+  it('prints the canonical category for a legacy food spelling', () => {
+    expect(
+      buildAnnouncementDraft({ ...ITEM, category: ' food ' }),
+    ).toContain('Category: Perishable / Food');
+  });
+});
