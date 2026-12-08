@@ -34,17 +34,19 @@ export default function Terms() {
               Version {TERMS_VERSION} · Last updated {TERMS_UPDATED_LABEL}
             </p>
             <p className="lead">
-              These terms explain what happens to an item you turn in at the
-              Security Office, and to the information you give us.
+              These terms explain what happens to an item you turn in at a
+              participating office, and to the information you give us.
             </p>
           </div>
 
           <article className="terms">
             <section className="terms__section">
               <h2>What we collect</h2>
-              <p>When an item is logged, the Security Office records:</p>
+              <p>
+                When an item is logged, the office that receives it records:
+              </p>
               <ul>
-                <li>the item&rsquo;s name, description, category and photo;</li>
+                <li>the item&rsquo;s name, description, category and photos;</li>
                 <li>where it is stored and when it was received;</li>
                 <li>
                   the finder&rsquo;s name and contact details, if they give
@@ -52,8 +54,8 @@ export default function Terms() {
                 </li>
                 <li>for cash, the amount and the finder&rsquo;s details;</li>
                 <li>
-                  the staff account that recorded the item, and the version of
-                  these terms that was accepted.
+                  the name of the staff member who received or released the
+                  item, and the version of these terms that was accepted.
                 </li>
               </ul>
             </section>
@@ -61,20 +63,29 @@ export default function Terms() {
             <section className="terms__section">
               <h2>Who can see it</h2>
               <p>
-                Security Office staff can see the full record, including the
-                private verification notes used to confirm an owner&rsquo;s
-                claim.
+                Staff at the office that holds the item can see the full record,
+                including the private verification notes used to confirm an
+                owner&rsquo;s claim.
               </p>
               <p>
                 The public listing shows only the item&rsquo;s name, category,
-                photo and the office holding it. It never shows the verification
-                notes, the finder&rsquo;s contact details, or the ID reference
-                used at release.
+                photos and the office holding it. It never shows the
+                verification notes, the finder&rsquo;s contact details, or the
+                ID reference used at release.
               </p>
             </section>
 
             <section className="terms__section">
               <h2>How long we keep it</h2>
+              <p>
+                Under Office Circular D_SEC No. 05, s. 2025, counters hold
+                general items for 30 days and valuables such as electronics and
+                wallets for 90 days. After the holding period, unclaimed items
+                are donated, recycled or disposed of. Government IDs and other
+                sensitive items are returned to the issuing authority, and
+                perishables are disposed of right away. Staff apply these
+                periods at the counter.
+              </p>
               <p>
                 An item&rsquo;s record is kept while the item is in custody and
                 for as long as the University&rsquo;s records rules require
@@ -85,11 +96,26 @@ export default function Terms() {
             </section>
 
             <section className="terms__section">
+              <h2>Cash</h2>
+              <p>
+                There is no minimum cash amount. Staff record the exact amount
+                at intake, and ₱1,000 or more is flagged as high value
+                automatically.
+              </p>
+              <p>
+                Unclaimed cash goes to the finder six months after the date it
+                was received (Civil Code, Art. 719). Before six months have
+                passed, the owner can claim it subject to the one-tenth (1/10)
+                finder reward (Civil Code, Art. 720).
+              </p>
+            </section>
+
+            <section className="terms__section">
               <h2>How items are handled and released</h2>
               <ul>
                 <li>
-                  Staff log the item at the counter and store it in the Security
-                  Office.
+                  Staff log the item at the counter and store it at the office
+                  that received it.
                 </li>
                 <li>
                   To collect an item, the owner, or someone authorised by them,
@@ -103,13 +129,10 @@ export default function Terms() {
                 </li>
                 <li>
                   Items that are not claimed may be transferred to another
-                  office or disposed of following University rules.
+                  office or donated, recycled or disposed of following
+                  University rules.
                 </li>
-                <li>
-                  Cash is handled under the University&rsquo;s cash rules. The
-                  counter will explain the current claim and reward schedule
-                  before any release or payout.
-                </li>
+                <li>Cash is handled under the rules above.</li>
               </ul>
             </section>
 
@@ -125,7 +148,7 @@ export default function Terms() {
             <section className="terms__section">
               <h2>Questions</h2>
               <p>
-                Ask at the Security Office counter, or see the{' '}
+                Ask at the office that holds the item, or see the{' '}
                 <Link to="/offices">office directory</Link> for counter hours
                 and contact details.
               </p>
