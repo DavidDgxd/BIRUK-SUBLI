@@ -2492,6 +2492,57 @@ textarea {
   padding-inline-start: var(--space-5);
 }
 
+/* Terms acknowledgement shown at intake (US-39). */
+.intake-terms {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-radius: var(--radius-control);
+  background: var(--primary-wash);
+}
+
+.intake-terms--error {
+  border-color: var(--error);
+}
+
+.intake-terms__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--primary-ink);
+  font-weight: var(--weight-strong);
+}
+
+.intake-terms__title .icon {
+  flex: none;
+}
+
+.intake-terms__text {
+  color: var(--ink-muted);
+}
+
+.intake-terms__check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.intake-terms__check input {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0.15em;
+  accent-color: var(--primary);
+}
+
+.intake-terms__check input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 @media (min-width: 60rem) {
   .staff-intake {
     grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr);
