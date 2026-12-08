@@ -107,14 +107,15 @@ These were intentionally not merged for the Sprint 4 release:
 | --- | --- |
 | #214 | Intake copy rewrite; scope addition, clean but not required. |
 | #218 | Dirty branch; lost-report close refactor. |
-| #220 | Implements the old fixed 30-day login-history retention, which conflicts with the next-sprint retention matrix. |
+| #220 | Login-history pagination work; superseded by the Sprint 5 retention and holding-deadline work (#245). Reuse the pagination where it helps. |
 | #222 | Dirty branch; staff dashboard search. |
 | #223 | Draft terms acceptance work. |
 | #224 | Perishable/Food taxonomy; scope addition, clean but not required. |
 | #225 | Caption fills Item Name; new intake behaviour, not required. |
 
-#213 remains blocked on Security Office confirmation of the category list.
-#202 needs rework after the next-sprint notes/inclusion decision.
+#213 proceeds without waiting on the Security Office: the office does not use
+formal categories, so #213 defines the taxonomy and the office reviews the
+draft. #202 needs rework after the next-sprint notes/inclusion decision.
 
 ## Deployment steps
 

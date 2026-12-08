@@ -127,19 +127,31 @@ Before a pilot, the following remain on the roadmap:
 ## Next sprint backlog
 
 The 3 December 2026 Security Office interview produced policy and operational
-findings. They are documented in `docs/backlog-sprint5.md` and are **not**
-current behaviour in the Sprint 4 release:
+findings. They were filed as issues on 7 December 2026 and decided on 8 December
+2026. They are documented in `docs/backlog-sprint5.md` and are **not** current
+behaviour in the Sprint 4 release:
 
-- Keep the single shared front-desk terminal account. Add per-transaction
-  receiving/releasing officer attribution and audit; do not introduce individual
-  marshal logins.
-- Define the 3/30/90-day and semester-end retention matrix for items, reports,
-  login history and audit records.
-- Finalise the cash-to-finder rule, bill-denomination logs and cash evidence.
-- Capture bag `Inclusion:` lists with staff-only privacy.
-- Add NTE (Notice to Explain) issuance, acknowledgement and audit reporting.
-- Update the terms and conditions and staff-facing policy copy.
-- Confirm and land the Security Office category taxonomy.
+- Keep the single shared front-desk terminal account. #233 (US-43) adds
+  per-transaction receiving/releasing officer attribution and audit; do not
+  introduce individual marshal logins. #190 stays in the backlog as-is.
+- Items follow Office Circular D_SEC No. 05, s. 2025: 30 days general, 90 days
+  valuables, then donate, recycle or dispose; sensitive items go back to the
+  issuer; perishables are disposed of immediately. #245 (US-48) flags holding
+  deadlines and records disposal. Login history stays at 30 days.
+- Cash has no minimum, the amount is required at intake, ₱1,000 or more is
+  auto-flagged high value (#236, US-46), and unclaimed cash goes to the finder
+  six months after the date received (Civil Code Art. 719, #196), not at
+  semester end. #199 (US-40) is closed as not planned.
+- #213 replaces the vague categories with a usable taxonomy. Each category
+  carries a handling class — `cash`, `valuable`, `sensitive`, `perishable` or
+  `general` — which #245 uses for retention deadlines; the Security Office does
+  not use formal categories itself.
+- #197 (US-39, PR #223) updates the terms and conditions with the 30/90-day
+  retention and six-month / Art. 719–720 cash copy.
+- Bill denomination logs, bag `Inclusion:` lists and the NTE workflow are **not
+  yet agreed / unfiled**, so they are not committed scope.
+- Other filed issues: #230–#232 (bugs), #234 (US-44), #235 (US-45), #237–#239,
+  #240 (US-47), #241, plus #242 and #243 (on hold).
 
 These changes are scoped for the next sprint so they do not block the Sprint 4
 deployment.
