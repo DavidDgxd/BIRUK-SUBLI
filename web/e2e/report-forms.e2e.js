@@ -249,7 +249,7 @@ test.describe('lost report date window (#189)', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify([{ ref_code: 'LR-0100', close_key: 'key' }]),
+        body: JSON.stringify([{ ref_code: 'LR-0100' }]),
       });
     });
 

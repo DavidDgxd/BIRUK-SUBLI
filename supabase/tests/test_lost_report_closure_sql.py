@@ -97,6 +97,14 @@ class PublicCloseRetired(unittest.TestCase):
         for sql in (MIGRATION_RETIRE, SCHEMA):
             self.assertNotIn("lost_reports_close_key_idx", sql)
 
+    def test_schema_lost_reports_table_has_no_close_key(self):
+        # A fresh install from schema.sql must not create the column at all,
+        # not just skip its index.
+        start = SCHEMA.index("create table if not exists public.lost_reports (")
+        table = SCHEMA[start : SCHEMA.index(");", start)]
+        self.assertIn("ref_code text", table)
+        self.assertNotIn("close_key", table)
+
     def test_submission_returns_only_the_ref_code(self):
         for sql in (MIGRATION_RETIRE, SCHEMA):
             signature = header(sql, "submit_lost_report")

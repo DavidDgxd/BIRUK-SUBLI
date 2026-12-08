@@ -27,8 +27,10 @@ test.describe('lost report submission receipt', () => {
   test('shows only the reference code and counter guidance, with no close link', async ({
     page,
   }) => {
+    // A server that predates #193 still returns a close_key. The client must
+    // ignore it, so the assertions below guard against it ever rendering.
     const calls = await mockRpc(page, 'submit_lost_report', () =>
-      ok([{ ref_code: 'LR-0100' }]),
+      ok([{ ref_code: 'LR-0100', close_key: 'secret-close-key' }]),
     );
 
     await openRoute(page, '/report/lost');

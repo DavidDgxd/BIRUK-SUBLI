@@ -10,8 +10,9 @@
 -- This migration, in order:
 --   1. drops the public close RPC so no anon/authenticated caller can close a
 --      report with a key (the grant goes with the function);
---   2. drops the close_key column and its index/constraint, so no key is stored
---      and a fallback RPC cannot be re-created against it;
+--   2. drops the close_key column, so no key is stored and a fallback RPC
+--      cannot be re-created against it (Postgres drops the column's unique
+--      index and check constraint with it);
 --   3. keeps closed_by readable as 'staff' or the historical 'self' (the only
 --      writers now are the staff RPCs), preserving old audit rows instead of
 --      rewriting them;
