@@ -49,7 +49,6 @@ function ResultList({ items, possible = false }) {
 function requestKey(
   q,
   exact,
-  color,
   photo,
   office,
   dateFrom,
@@ -59,7 +58,6 @@ function requestKey(
   return [
     q,
     exact,
-    color,
     photo ? `${photo.name}:${photo.size}` : '',
     office,
     dateFrom,
@@ -73,7 +71,6 @@ export default function SearchResults({ browse = false }) {
   const { state: locationState } = useLocation();
   const navigate = useNavigate();
   const q = (params.get('q') ?? '').trim();
-  const color = params.get('color') ?? '';
   const office = (params.get('office') ?? '').trim();
   const dateFrom = readDate(params.get('from'));
   const dateTo = readDate(params.get('to'));
@@ -99,7 +96,6 @@ export default function SearchResults({ browse = false }) {
     const key = requestKey(
       q,
       exact,
-      color,
       photo,
       office,
       dateFrom,
@@ -109,7 +105,6 @@ export default function SearchResults({ browse = false }) {
 
     searchItems({
       text: q,
-      color,
       photo,
       office: office || null,
       dateFrom: dateFrom || null,
@@ -126,7 +121,7 @@ export default function SearchResults({ browse = false }) {
       });
 
     return () => controller.abort();
-  }, [hasQuery, q, exact, color, photo, office, dateFrom, dateTo, attempt]);
+  }, [hasQuery, q, exact, photo, office, dateFrom, dateTo, attempt]);
 
   const browseKey = [office, dateFrom, dateTo, page, attempt].join('|');
   useEffect(() => {
@@ -200,7 +195,7 @@ export default function SearchResults({ browse = false }) {
   const loading =
     hasQuery &&
     outcome?.key !==
-      requestKey(q, exact, color, photo, office, dateFrom, dateTo, attempt);
+      requestKey(q, exact, photo, office, dateFrom, dateTo, attempt);
   const error = !browse && !loading && outcome?.error;
   const best = !loading && !error && outcome?.best ? outcome.best : null;
   const possible =
@@ -282,12 +277,8 @@ export default function SearchResults({ browse = false }) {
                 focusToken={focusToken}
               />
             )}
-            {hasQuery && (color || photo) && (
-              <p className="results__query">
-                {color && `Color ${color}`}
-                {color && photo && ' · '}
-                {photo && 'Photo attached'}
-              </p>
+            {hasQuery && photo && (
+              <p className="results__query">Photo attached</p>
             )}
             {additions && (
               <p className="results__expanded">
@@ -323,7 +314,7 @@ export default function SearchResults({ browse = false }) {
             <section className="state">
               <h2 className="state__title">Nothing to search yet</h2>
               <p className="state__text">
-                Describe your item, choose a color or add a photo to see which
+                Describe your item or add a photo to see which
                 office is holding it.
               </p>
               <div className="state__actions">
