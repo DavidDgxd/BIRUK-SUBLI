@@ -98,6 +98,7 @@ export default function ItemDetails() {
   const [releaseStatus, setReleaseStatus] = useState('idle');
   const [releaseError, setReleaseError] = useState('');
   const [releasedTo, setReleasedTo] = useState('');
+  const [releaseRecord, setReleaseRecord] = useState(null); // { itemId, record } or { itemId, failed }
   const [cancelReason, setCancelReason] = useState('');
   const [oneTenthReceipt, setOneTenthReceipt] = useState('');
   const [paidOut, setPaidOut] = useState(null);
@@ -156,6 +157,7 @@ export default function ItemDetails() {
     setReleaseError('');
     setReleaseStatus('idle');
     setReleasedTo('');
+    setReleaseRecord(null);
     setCancelReason('');
     setOneTenthReceipt('');
     setPaidOut(null);
@@ -388,6 +390,22 @@ export default function ItemDetails() {
     }
   }
 
+  // #229: the release RPC returns nothing, so read the stored record back
+  // straight away. The page then shows the same claimant, masked ID, office
+  // and server time as a reload would, not a copy of the form input.
+  async function loadReleaseRecord(itemId) {
+    setReleaseRecord({ itemId });
+    try {
+      const record = await fetchCustodyRecord(itemId);
+      setReleaseRecord(
+        record?.release ? { itemId, record } : { itemId, failed: true },
+      );
+    } catch (recordError) {
+      if (import.meta.env.DEV) console.error('[ItemDetails] release record', recordError);
+      setReleaseRecord({ itemId, failed: true });
+    }
+  }
+
   async function handleRelease(event) {
     event.preventDefault();
     if (releaseStatus === 'saving') return;
@@ -470,6 +488,7 @@ export default function ItemDetails() {
       setCancelReason('');
       setOneTenthReceipt('');
       setReleaseStatus('idle');
+      loadReleaseRecord(id);
     } catch (releaseFailure) {
       if (import.meta.env.DEV) console.error('[ItemDetails]', releaseFailure);
       setReleaseStatus('idle');
@@ -507,6 +526,9 @@ export default function ItemDetails() {
    */
   const canGoBack =
     typeof window !== 'undefined' && (window.history.state?.idx ?? 0) > 0;
+
+  const releaseRecordState =
+    releaseRecord?.itemId === id ? releaseRecord : null;
 
   const heldStatus = paidOut
     ? itemStatusLabel('paid_to_finder')
@@ -752,6 +774,34 @@ export default function ItemDetails() {
               {notesState && <PrivateNotes state={notesState} />}
 
               {paidOut && <PayoutReceipt payout={paidOut} />}
+
+              {releasedTo && releaseRecordState?.record && (
+                <ReleaseRecord
+                  release={releaseRecordState.record.release}
+                  ownerClaim={releaseRecordState.record.ownerClaim}
+                />
+              )}
+
+              {releasedTo && (
+                <div aria-live="polite">
+                  {releaseRecordState?.failed && (
+                    <>
+                      <p className="form-error">
+                        <Icon name="error" />
+                        The release was saved, but its record could not load.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn--quiet"
+                        onClick={() => loadReleaseRecord(id)}
+                      >
+                        <Icon name="refresh" />
+                        Show release record
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
 
               {(canRelease || canTransfer) && (
                 <section className="staff-tools" aria-labelledby="staff-title">
