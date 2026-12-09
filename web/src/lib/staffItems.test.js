@@ -10,6 +10,7 @@ import {
   filterHeldItems,
   isLostReportCode,
   listHeldItems,
+  receivedRangeError,
 } from './staffItems.js';
 
 /** A thenable chain mirroring the Supabase query builder. */
@@ -143,6 +144,129 @@ describe('filterHeldItems', () => {
     expect(filterHeldItems(items, 'zzz')).toEqual([]);
     expect(filterHeldItems(null, 'umbrella')).toEqual([]);
     expect(filterHeldItems(undefined, '')).toEqual([]);
+  });
+});
+
+describe('filterHeldItems by received date (#239)', () => {
+  const items = [
+    { id: '1', title: 'Blue umbrella', ref_code: 'BS-0001', category: 'Umbrella', date_received: '2026-11-01' },
+    { id: '2', title: 'Brown wallet', ref_code: 'BS-0002', category: 'Wallet', date_received: '2026-11-02' },
+    { id: '3', title: 'Blue water bottle', ref_code: 'BS-0003', category: 'Bottle', date_received: '2026-11-03' },
+    { id: '4', title: 'Blue cap', ref_code: 'BS-0004', category: 'Clothing', date_received: null },
+  ];
+
+  it('returns the full list when both dates are empty', () => {
+    expect(filterHeldItems(items, '', {})).toBe(items);
+    expect(filterHeldItems(items, '', { from: '', to: '' })).toBe(items);
+    expect(filterHeldItems(items, '')).toBe(items);
+  });
+
+  it('includes both ends of the range', () => {
+    expect(
+      filterHeldItems(items, '', { from: '2026-11-01', to: '2026-11-02' }),
+    ).toEqual([items[0], items[1]]);
+  });
+
+  it('treats the same from and to day as that one day', () => {
+    expect(
+      filterHeldItems(items, '', { from: '2026-11-02', to: '2026-11-02' }),
+    ).toEqual([items[1]]);
+  });
+
+  it('keeps an open end when only from is set', () => {
+    expect(filterHeldItems(items, '', { from: '2026-11-02' })).toEqual([
+      items[1],
+      items[2],
+    ]);
+  });
+
+  it('keeps an open start when only to is set', () => {
+    expect(filterHeldItems(items, '', { to: '2026-11-02' })).toEqual([
+      items[0],
+      items[1],
+    ]);
+  });
+
+  it('compares the calendar day of a timestamp value', () => {
+    expect(
+      filterHeldItems([{ id: 't', date_received: '2026-11-02T08:30:00+08:00' }], '', {
+        from: '2026-11-02',
+        to: '2026-11-02',
+      }),
+    ).toHaveLength(1);
+  });
+
+  it('drops rows without a received date once a range is set', () => {
+    expect(filterHeldItems(items, 'cap', {})).toEqual([items[3]]);
+    expect(filterHeldItems(items, 'cap', { from: '2026-01-01' })).toEqual([]);
+  });
+
+  it('ignores a partial or malformed date', () => {
+    expect(filterHeldItems(items, '', { from: '2026-11', to: 'soon' })).toBe(
+      items,
+    );
+  });
+
+  it('combines the range with the text search', () => {
+    expect(
+      filterHeldItems(items, 'blue', { from: '2026-11-02', to: '2026-11-03' }),
+    ).toEqual([items[2]]);
+    expect(
+      filterHeldItems(items, ' BS-0001 ', { from: '2026-11-02' }),
+    ).toEqual([]);
+    expect(filterHeldItems(items, 'wallet', { to: '2026-11-02' })).toEqual([
+      items[1],
+    ]);
+  });
+});
+
+describe('receivedRangeError', () => {
+  const today = '2026-12-09';
+
+  it('accepts empty, single and ordered dates up to today', () => {
+    expect(receivedRangeError({}, today)).toBeNull();
+    expect(receivedRangeError({ from: '', to: '' }, today)).toBeNull();
+    expect(receivedRangeError({ from: '2026-11-01' }, today)).toBeNull();
+    expect(receivedRangeError({ to: today }, today)).toBeNull();
+    expect(
+      receivedRangeError({ from: today, to: today }, today),
+    ).toBeNull();
+    expect(
+      receivedRangeError({ from: '2026-11-01', to: '2026-11-30' }, today),
+    ).toBeNull();
+  });
+
+  it('rejects a future from or to date', () => {
+    expect(receivedRangeError({ from: '2026-12-10' }, today)).toMatchObject({
+      field: 'from',
+      message: expect.stringMatching(/future/),
+    });
+    expect(
+      receivedRangeError({ from: '2026-12-01', to: '2026-12-10' }, today),
+    ).toMatchObject({ field: 'to', message: expect.stringMatching(/future/) });
+  });
+
+  it('rejects a to date before the from date', () => {
+    expect(
+      receivedRangeError({ from: '2026-11-05', to: '2026-11-04' }, today),
+    ).toMatchObject({
+      field: 'range',
+      message: expect.stringMatching(/on or after/),
+    });
+  });
+
+  it('judges "future" by the Asia/Manila date by default', () => {
+    // 2026-12-09 16:30 UTC is already 2026-12-10 00:30 in Manila.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-09T16:30:00Z'));
+      expect(receivedRangeError({ to: '2026-12-10' })).toBeNull();
+      expect(receivedRangeError({ to: '2026-12-11' })).toMatchObject({
+        field: 'to',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

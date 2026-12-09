@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { manilaToday } from './cashReward.js';
 
 /** code: 'db' */
 export class StaffItemsError extends Error {
@@ -28,6 +29,48 @@ export function isLostReportCode(value) {
   return LOST_REPORT_CODE_PATTERN.test(normalizeSearchText(value));
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A YYYY-MM-DD day, or '' for anything else (an empty or partial input). */
+function calendarDay(value) {
+  const text = String(value ?? '').trim();
+  return DAY.test(text) ? text : '';
+}
+
+/**
+ * Checks a "Received from" / "Received to" pair against today's Asia/Manila
+ * date (#239). Returns null when the pair can be applied, otherwise
+ * `{ field: 'from' | 'to' | 'range', message }` naming the input to mark.
+ * Either end may be empty: one date alone is an open-ended range.
+ */
+export function receivedRangeError(
+  { from, to } = {},
+  today = manilaToday(),
+) {
+  const start = calendarDay(from);
+  const end = calendarDay(to);
+
+  if (start && start > today) {
+    return {
+      field: 'from',
+      message: 'The “Received from” date cannot be in the future.',
+    };
+  }
+  if (end && end > today) {
+    return {
+      field: 'to',
+      message: 'The “Received to” date cannot be in the future.',
+    };
+  }
+  if (start && end && end < start) {
+    return {
+      field: 'range',
+      message: 'The “Received to” date must be on or after “Received from”.',
+    };
+  }
+  return null;
+}
+
 /**
  * Client-side filter for the office-scoped held-items list (US-42).
  *
@@ -36,13 +79,27 @@ export function isLostReportCode(value) {
  * notes) and `storage_location` are shown on the row but never used as search
  * keys, so typing a private mark cannot confirm that an item exists. Matching
  * is case-insensitive and ignores leading, trailing or repeated whitespace.
+ *
+ * `received` optionally narrows the list to items whose `date_received` falls
+ * between `from` and `to`, both inclusive (#239). Validate the pair with
+ * receivedRangeError() first; an empty end leaves that side open.
  */
-export function filterHeldItems(items, query) {
+export function filterHeldItems(items, query, received = {}) {
   const rows = Array.isArray(items) ? items : [];
   const needle = normalizeSearchText(query).toLowerCase();
-  if (!needle) return rows;
+  const from = calendarDay(received?.from);
+  const to = calendarDay(received?.to);
+  if (!needle && !from && !to) return rows;
 
   return rows.filter((item) => {
+    if (from || to) {
+      const day = String(item?.date_received ?? '').slice(0, 10);
+      if (!DAY.test(day)) return false;
+      if (from && day < from) return false;
+      if (to && day > to) return false;
+    }
+    if (!needle) return true;
+
     const haystack = normalizeSearchText(
       [item?.title, item?.ref_code, item?.category].filter(Boolean).join(' '),
     ).toLowerCase();

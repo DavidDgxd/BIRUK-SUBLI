@@ -357,5 +357,42 @@ test.describe('a11y /staff/items dashboard search', () => {
       await expectNoA11yViolations(page);
       await expectSensibleHeadingOrder(page);
     });
+
+    // #239: the received-date range applied, then an impossible range.
+    test(`${theme} theme: received-date filter`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-11-04T04:00:00Z'));
+      await page.emulateMedia({ colorScheme: theme });
+      await mockDashboardSearch(page);
+      await openRoute(page, '/staff/items');
+
+      await page.getByLabel('Received from').fill('2026-11-01');
+      await page.getByLabel('Received to').fill('2026-11-02');
+      await expect(
+        page.getByRole('region', {
+          name: 'Held items received from 1 Nov 2026 to 2 Nov 2026',
+        }),
+      ).toContainText('Blue umbrella');
+
+      await expectNoA11yViolations(page);
+      await expectSensibleHeadingOrder(page);
+    });
+
+    test(`${theme} theme: received-date error`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-11-04T04:00:00Z'));
+      await page.emulateMedia({ colorScheme: theme });
+      await mockDashboardSearch(page);
+      await openRoute(page, '/staff/items');
+
+      await page.getByLabel('Received from').fill('2026-11-03');
+      await page.getByLabel('Received to').fill('2026-11-01');
+      await expect(page.locator('.staff-search .form-error')).toBeVisible();
+      await expect(page.getByLabel('Received to')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+
+      await expectNoA11yViolations(page);
+      await expectSensibleHeadingOrder(page);
+    });
   }
 });
