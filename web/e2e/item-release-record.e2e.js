@@ -127,11 +127,17 @@ test.describe('release record right after release (#229)', () => {
 
   test('offers a retry when the record cannot load', async ({ page }) => {
     let fail = true;
-    const { recordCalls } = await openHeldItem(page, (route) =>
-      fail
-        ? json(route, { code: 'XX000', message: 'database unavailable' }, 500)
-        : json(route, [RELEASED]),
-    );
+    let releaseRetry;
+    const retryHeld = new Promise((resolve) => {
+      releaseRetry = resolve;
+    });
+    const { recordCalls } = await openHeldItem(page, async (route) => {
+      if (fail) {
+        return json(route, { code: 'XX000', message: 'database unavailable' }, 500);
+      }
+      await retryHeld;
+      return json(route, [RELEASED]);
+    });
 
     await confirmRelease(page);
 
@@ -147,12 +153,27 @@ test.describe('release record right after release (#229)', () => {
     ).toHaveCount(0);
 
     fail = false;
-    await page.getByRole('button', { name: 'Show release record' }).click();
+    const retry = page.getByRole('button', { name: 'Show release record' });
+    await retry.focus();
+    await page.keyboard.press('Enter');
+
+    // While the retry is in flight the button stays, marked busy, and keeps
+    // keyboard focus instead of dropping it to the page body.
+    const busy = page.getByRole('button', { name: 'Loading release record…' });
+    await expect(busy).toBeFocused();
+    await expect(busy).toHaveAttribute('aria-disabled', 'true');
+    releaseRetry();
+
     const record = page.getByRole('region', { name: 'Released to owner' });
     await expect(record).toContainText('4 Dec 2026, 13:38');
     await expect(
-      page.getByRole('button', { name: 'Show release record' }),
+      page.getByRole('button', { name: /release record/ }),
     ).toHaveCount(0);
+    // Once the record shows, focus lands on the release confirmation.
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Released to Maria Santos.' }),
+    ).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
     expect(recordCalls).toHaveLength(2);
   });
 

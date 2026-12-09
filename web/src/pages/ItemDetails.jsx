@@ -393,13 +393,20 @@ export default function ItemDetails() {
   // #229: the release RPC returns nothing, so read the stored record back
   // straight away. The page then shows the same claimant, masked ID, office
   // and server time as a reload would, not a copy of the form input.
-  async function loadReleaseRecord(itemId) {
-    setReleaseRecord({ itemId });
+  // A retry keeps its button on screen (marked busy) so keyboard focus stays
+  // put, then hands focus to the release confirmation once the record shows.
+  async function loadReleaseRecord(itemId, { retry = false } = {}) {
+    setReleaseRecord(
+      retry ? { itemId, failed: true, loading: true } : { itemId },
+    );
     try {
       const record = await fetchCustodyRecord(itemId);
-      setReleaseRecord(
-        record?.release ? { itemId, record } : { itemId, failed: true },
-      );
+      if (!record?.release) {
+        setReleaseRecord({ itemId, failed: true });
+        return;
+      }
+      if (retry) releaseNoteRef.current?.focus();
+      setReleaseRecord({ itemId, record });
     } catch (recordError) {
       if (import.meta.env.DEV) console.error('[ItemDetails] release record', recordError);
       setReleaseRecord({ itemId, failed: true });
@@ -793,10 +800,23 @@ export default function ItemDetails() {
                       <button
                         type="button"
                         className="btn btn--quiet"
-                        onClick={() => loadReleaseRecord(id)}
+                        aria-disabled={releaseRecordState.loading || undefined}
+                        onClick={() => {
+                          if (!releaseRecordState.loading) {
+                            loadReleaseRecord(id, { retry: true });
+                          }
+                        }}
                       >
-                        <Icon name="refresh" />
-                        Show release record
+                        <Icon
+                          name={
+                            releaseRecordState.loading
+                              ? 'hourglass_top'
+                              : 'refresh'
+                          }
+                        />
+                        {releaseRecordState.loading
+                          ? 'Loading release record…'
+                          : 'Show release record'}
                       </button>
                     </>
                   )}
