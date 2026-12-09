@@ -147,7 +147,7 @@ shared.
 | `/offices` | Public drop-off office directory (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
-| `/staff/items` | Items currently held by the signed-in office, with their private verification notes (built) |
+| `/staff/items` | Items currently held by the signed-in office, with their private verification notes and one dashboard search for held items and lost-report codes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |
@@ -305,6 +305,23 @@ shelf or fridge, held only until the counter closes today, photo still required,
 escalate unclaimed food to the officer-in-charge for disposal under food-safety
 rules. Announcement drafts add a same-day holding notice in English and
 Filipino. Perishable titles, photos and categories stay visible publicly.
+
+## Dashboard search (`/staff/items`)
+
+US-42 adds one search box to the held-items page. Typing filters the
+already office-scoped list in the browser by title, category or reference code
+(`BS-…`); matching is case-insensitive and ignores surrounding whitespace, so
+clearing the box restores the full list without a reload. A complete
+lost-report code (`LR-…`) also calls `staffLookupLostReport` after a short
+debounce; a newer query aborts the older request. The result shows the same
+summary the counter already relies on (code, description, area, date lost and
+status) and can prefill the existing close panel, but never `contact_info`.
+Each held-item row keeps the office's own storage location and private
+verification notes (#205); they are never search keys, so typing a private mark
+cannot confirm that an item exists. Loading, empty, no-match, not-found and
+error states are separate.
+No office selector is involved: the held-items query keeps its
+`holding_office_id` and `status = 'held'` filters.
 
 ## Announcement drafts (US-24)
 

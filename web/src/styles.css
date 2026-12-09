@@ -2551,6 +2551,39 @@ textarea {
   color: var(--primary);
 }
 
+/* Dashboard search (US-42) ------------------------------------------------ */
+
+.staff-search {
+  display: grid;
+  gap: var(--space-2);
+  max-inline-size: 46rem;
+  margin-block-start: var(--space-5);
+}
+
+.staff-search__field {
+  min-inline-size: 0;
+}
+
+.staff-lost {
+  max-inline-size: 46rem;
+  margin-block-start: var(--space-5);
+  padding: var(--space-4);
+  border: var(--border);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+}
+
+.staff-lost__title {
+  font-size: var(--text-lead);
+}
+
+.staff-lost__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+}
+
 /* Cash six-month reminders (US-28) --------------------------------------- */
 
 .cash-reminders {
