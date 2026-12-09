@@ -206,6 +206,60 @@ test('edits the search text from the results page and keeps filters', async ({
   expect(textQueries.at(-1)).toContain('wallet');
 });
 
+test('applies filters set but not applied when Search is pressed (#232)', async ({
+  page,
+}) => {
+  const rpcCalls = [];
+
+  await page.route('**/embed/query', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ vector: EMBEDDING }),
+    }),
+  );
+  await page.route('**/rest/v1/rpc/match_items_two_tower', (route) => {
+    const body = route.request().postDataJSON();
+    rpcCalls.push(body);
+    const filtered = ITEMS.filter(
+      (item) =>
+        (!body.date_from || item.created_at.slice(0, 10) >= body.date_from) &&
+        (!body.date_to || item.created_at.slice(0, 10) <= body.date_to),
+    );
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(filtered),
+    });
+  });
+
+  await openRoute(page, '/search?q=umbrella');
+  await expect(page.getByText('2 matches, best first')).toBeVisible();
+
+  // A range that excludes every item, then Search instead of Apply filters.
+  await page.getByLabel('Received on or after').fill('2023-01-01');
+  await page.getByLabel('Received on or before').fill('2023-01-04');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+
+  await expect(page).toHaveURL(/from=2023-01-01/);
+  await expect(page).toHaveURL(/to=2023-01-04/);
+  await expect(page.getByText('No items in that range')).toBeVisible();
+  expect(rpcCalls.at(-1)).toMatchObject({
+    date_from: '2023-01-01',
+    date_to: '2023-01-04',
+  });
+
+  // An impossible range blocks the search and says why.
+  const callsBeforeInvalid = rpcCalls.length;
+  await page.getByLabel('Received on or after').fill('2023-01-30');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(
+    page.getByText('The start date must be on or before the end date.'),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/from=2023-01-01/);
+  expect(rpcCalls.length).toBe(callsBeforeInvalid);
+});
+
 test('keeps the photo when the query is edited from the results page', async ({
   page,
 }) => {
