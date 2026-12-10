@@ -158,6 +158,7 @@ shared.
 | `/staff/intake` | Staff counter intake (built) |
 | `/staff/items` | Items currently held by the signed-in office, with their private verification notes and one dashboard search for held items and lost-report codes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
+| `/admin/login-history` | Central admin: sign-in history, 10 rows per page, 30-day retention (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |
 
@@ -277,6 +278,23 @@ release, plural photos, 30-day general and 90-day valuable holding periods under
 Office Circular D_SEC No. 05, s. 2025, and cash under Civil Code Art. 719–720
 (six months to the finder, one-tenth reward before then, ₱1,000+ flagged as high
 value). It does not claim that the system flags deadlines automatically.
+
+US-43: because the office login is shared, intake also records who received the
+item. The **Received by** field starts empty on every entry (never pre-filled,
+including from a self-report) and submission is blocked until the staff member
+on shift types their name; `submit_staff_custody` stores it as
+`received_by_name` and rejects a blank or over-80-character name. The same
+rule applies at the other counter steps — **Released by** in
+`release_item_at_counter` (`released_by_name`) and **Paid out by** in
+`release_cash_reward_to_finder` (`finder_payout_by_name`) — and
+`get_item_custody_record` returns all three names to the holding office only,
+and `get_item_public` returns `received_by_name` on the item page only to
+staff of the holding office (or the central admin); other offices and anon
+callers get null. The search/browse read paths
+never select them, and items recorded before US-43 have null names, shown
+as "Not recorded". The migration and the web change ship together: the old
+web does not send handler names, so the new RPCs reject its submissions,
+and the new web sends parameters the old RPCs do not accept.
 
 ### Possible lost-item matches (US-16)
 
@@ -409,6 +427,22 @@ They never include claimant, finder, ID or cash details. CSV cells go through
 the shared `csvCell` formula guard in `src/lib/csv.js`. jsPDF and
 `jspdf-autotable` load only when **Export PDF** is clicked, so they stay out of
 the main bundle.
+
+## Login history (`/admin/login-history`)
+
+US-37: every office sign-in and failed attempt is appended through
+`record_login_attempt` and read only by the central admin through
+`admin_list_login_history`. Neither table privilege is granted to a browser
+role, so the two `SECURITY DEFINER` RPCs are the whole surface.
+
+Login history is kept for **30 days** and shown **10 rows at a time**. The read
+RPC takes `p_limit`/`p_offset`, hides anything older than 30 days and returns
+`total_count` with each row, so the page indicator needs no second query. A
+trigger on `login_history` deletes expired rows on the next write; the admin's
+**Prune expired rows** button runs the same window by hand and records it in
+`login_history_prune_audit`. There is no retention picker, and
+`admin_prune_login_history` takes no window, so a longer retention cannot be
+configured. The office filter stays because the system remains multi-office.
 
 ## Credential reset (`/admin/offices`)
 

@@ -13,7 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ROOT / "supabase" / "migrations"
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
-MIGRATION_FILE = "20261210160000_staff_terms_acceptance.sql"
+MIGRATION_FILE = "20261210170000_staff_terms_acceptance.sql"
+HANDLER_NAMES_FILE = "20261210160000_us43_handler_names.sql"
 
 
 def read(path):
@@ -49,6 +50,16 @@ class MigrationOrder(unittest.TestCase):
         stamp = int(MIGRATION_FILE.split("_", 1)[0])
         self.assertGreater(stamp, 20261210150000)
 
+    def test_sorts_after_the_handler_names_migration(self):
+        # US-43 (20261210160000) replaces submit_staff_custody, so the terms
+        # migration must run last and fold both changes into one signature.
+        self.assertTrue((MIGRATIONS / HANDLER_NAMES_FILE).exists())
+        shipped = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
+        self.assertLess(
+            shipped.index(HANDLER_NAMES_FILE),
+            shipped.index(MIGRATION_FILE),
+        )
+
 
 class ItemsColumns(unittest.TestCase):
     def test_migration_adds_both_columns(self):
@@ -81,18 +92,25 @@ class ItemsColumns(unittest.TestCase):
 
 
 class IntakeRpc(unittest.TestCase):
-    def test_the_new_parameter_is_optional_for_the_rollout(self):
+    def test_the_new_parameters_are_optional_for_the_rollout(self):
         for sql in SHIPPED:
             signature = header(sql, INTAKE)
+            self.assertIn("p_received_by_name text default null", signature)
             self.assertIn("p_terms_version text default null", signature)
             self.assertIn("security definer", signature)
             self.assertIn("set search_path = public, pg_temp", signature)
 
-    def test_the_old_signature_is_dropped_first(self):
+    def test_the_old_signatures_are_dropped_first(self):
         self.assertIn(
             "drop function if exists public.submit_staff_custody( "
             "text, text, text, text, text, text, vector, date, numeric, "
             "text, text, uuid, text, vector, vector )",
+            MIGRATION,
+        )
+        self.assertIn(
+            "drop function if exists public.submit_staff_custody( "
+            "text, text, text, text, text, text, vector, date, numeric, "
+            "text, text, uuid, text, vector, vector, text )",
             MIGRATION,
         )
 
@@ -109,6 +127,21 @@ class IntakeRpc(unittest.TestCase):
             self.assertIn("using errcode = '22023'", fn)
             self.assertLess(fn.index(date_check), fn.index(guard))
 
+    def test_the_handler_name_is_validated_and_written(self):
+        for sql in SHIPPED:
+            fn = body(sql, INTAKE)
+            self.assertIn(
+                "v_received_by_name text := "
+                "btrim(coalesce(p_received_by_name, ''))",
+                fn,
+            )
+            self.assertIn(
+                "if v_received_by_name = '' then", fn
+            )
+            self.assertIn(
+                "char_length(v_received_by_name) > 80", fn
+            )
+
     def test_the_version_and_time_are_written_with_the_item(self):
         for sql in SHIPPED:
             fn = body(sql, INTAKE)
@@ -118,7 +151,9 @@ class IntakeRpc(unittest.TestCase):
                 fn,
             )
             self.assertIn(
-                "ai_caption, terms_version, terms_acknowledged_at", fn
+                "ai_caption, received_by_name, terms_version, "
+                "terms_acknowledged_at",
+                fn,
             )
             self.assertIn(
                 "case when v_terms_version is null then null else now() end",
@@ -128,9 +163,16 @@ class IntakeRpc(unittest.TestCase):
     def test_execute_keeps_the_dev_anon_grant(self):
         for sql in SHIPPED:
             self.assertIn(
+                "revoke all on function public.submit_staff_custody( "
+                "text, text, text, text, text, text, vector, date, numeric, "
+                "text, text, uuid, text, vector, vector, text, text ) "
+                "from public",
+                sql,
+            )
+            self.assertIn(
                 "grant execute on function public.submit_staff_custody( "
                 "text, text, text, text, text, text, vector, date, numeric, "
-                "text, text, uuid, text, vector, vector, text ) "
+                "text, text, uuid, text, vector, vector, text, text ) "
                 "to anon, authenticated",
                 sql,
             )

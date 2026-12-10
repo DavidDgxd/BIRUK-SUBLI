@@ -22,6 +22,7 @@ const basePayout = {
   idType: ' National ID (PhilSys) ',
   idLast4: ' 4921 ',
   receiptNumber: ' OR-719-0010 ',
+  paidOutByName: '  Juan Dela Cruz  ',
   signal: new AbortController().signal,
 };
 
@@ -38,6 +39,7 @@ describe('releaseCashRewardToFinder', () => {
       idType: 'National ID (PhilSys)',
       idLast4: '4921',
       receiptNumber: 'OR-719-0010',
+      paidOutByName: 'Juan Dela Cruz',
     });
 
     expect(rpc).toHaveBeenCalledWith('release_cash_reward_to_finder', {
@@ -46,6 +48,7 @@ describe('releaseCashRewardToFinder', () => {
       p_id_type: 'National ID (PhilSys)',
       p_id_last4: '4921',
       p_receipt_number: 'OR-719-0010',
+      p_paid_out_by_name: 'Juan Dela Cruz',
     });
   });
 
@@ -54,6 +57,7 @@ describe('releaseCashRewardToFinder', () => {
     ['ID type', { idType: '  ' }, /ID type/i],
     ['last 4 digits', { idLast4: '' }, /last 4 digits/i],
     ['receipt number', { receiptNumber: '  ' }, /receipt number/i],
+    ['paid-out-by name', { paidOutByName: '   ' }, /your name/i],
   ])('names the missing %s', async (_label, change, expected) => {
     await expect(
       releaseCashRewardToFinder({ ...basePayout, ...change }),
@@ -61,6 +65,17 @@ describe('releaseCashRewardToFinder', () => {
       name: 'CashRewardError',
       code: 'validation',
       message: expect.stringMatching(expected),
+    });
+
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('rejects a paid-out-by name over 80 characters', async () => {
+    await expect(
+      releaseCashRewardToFinder({ ...basePayout, paidOutByName: 'x'.repeat(81) }),
+    ).rejects.toMatchObject({
+      code: 'validation',
+      message: 'Your name must be 80 characters or fewer.',
     });
 
     expect(rpc).not.toHaveBeenCalled();

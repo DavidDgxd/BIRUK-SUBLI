@@ -124,6 +124,7 @@ export async function submitStaffCustody({
   cashAmount,
   finderName,
   finderContact,
+  receivedByName,
   photo,
   photoUrl = '',
   foundReportId = null,
@@ -197,6 +198,7 @@ export async function submitStaffCustody({
     p_finder_contact: isCash ? finderContact?.trim() || null : null,
     p_found_report_id: foundReportId || null,
     p_ai_caption: cleanCaption,
+    p_received_by_name: receivedByName?.trim() || null,
     p_terms_version: termsVersion?.trim() || null,
   });
   if (signal) query = query.abortSignal(signal);

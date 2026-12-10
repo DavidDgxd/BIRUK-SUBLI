@@ -16,6 +16,7 @@ async function fillIntake(page) {
   await page.getByLabel('Item Name').fill('Brown leather wallet');
   await page.getByLabel('Category').selectOption('Bags & Wallets');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   await page
     .getByLabel('Private verification notes')
     .fill('Torn inner lining, serial 991287.');

@@ -70,10 +70,6 @@ contracted or committed by the University.
 - **Counter accountability.** Releases require a claimant name and an ID
   reference recorded through the audit RPC. Close links are single-issue
   64-hex-character (256-bit) tokens and closing a report is idempotent.
-- **Terms accepted at intake.** A public `/terms` page explains what is
-  collected, who can see it, the 30-day and 90-day holding periods, and the
-  cash rules. Staff must acknowledge it before recording an item, and the
-  record keeps the accepted `terms_version` and `terms_acknowledged_at`.
 
 ## What the product does not do
 

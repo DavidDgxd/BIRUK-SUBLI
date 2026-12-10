@@ -42,16 +42,20 @@ def body(sql, name):
 
 
 BASE = read(MIGRATIONS / "20261126120000_us37_login_history.sql")
-MIGRATION = read(MIGRATIONS / "20261127150000_us37_login_history_hardening.sql")
+PAGINATION = read(
+    MIGRATIONS / "20261204121000_login_history_retention_pagination.sql"
+)
 PRUNE_AUDIT = read(MIGRATIONS / "20261130010000_login_history_prune_audit.sql")
 BUCKETED = read(MIGRATIONS / "20261129170000_login_history_bucketed_rate_limit.sql")
 IP_FIRST = read(MIGRATIONS / "20261130030000_login_attempt_ip_first_buckets.sql")
 SCHEMA = read(SCHEMA_SQL)
 TABLE_SHIPPED = (BASE, SCHEMA)
-SHIPPED = (MIGRATION, SCHEMA)
-PRUNE_SHIPPED = (PRUNE_AUDIT, SCHEMA)
+# #208 last replaced the read RPC, the retention trigger and the prune RPC.
+SHIPPED = (PAGINATION, SCHEMA)
+PRUNE_SHIPPED = (PAGINATION, SCHEMA)
+AUDIT_TABLE_SHIPPED = (PRUNE_AUDIT, SCHEMA)
 # #154 added the bucket table; #182 last replaced record_login_attempt. The read
-# RPC is still the hardening one.
+# RPC is the #208 paginated one.
 BUCKET_TABLE_SHIPPED = (BUCKETED, SCHEMA)
 WRITE_SHIPPED = (IP_FIRST, SCHEMA)
 FUNCTIONS = ("record_login_attempt", "admin_list_login_history")
@@ -401,13 +405,35 @@ class ReadRpc(unittest.TestCase):
                 "and (p_role is null or lh.role = p_role)",
                 body(sql, "admin_list_login_history"),
             )
-            self.assertIn("timestamptz, timestamptz, int, text", sql)
+            self.assertIn("timestamptz, timestamptz, int, int, text", sql)
 
     def test_the_limit_is_clamped(self):
         for sql in SHIPPED:
             fn = body(sql, "admin_list_login_history")
             self.assertIn(
-                "limit least(greatest(coalesce(p_limit, 100), 1), 500)", fn
+                "limit least(greatest(coalesce(p_limit, 10), 1), 100) "
+                "offset greatest(coalesce(p_offset, 0), 0)",
+                fn,
+            )
+
+    def test_the_read_rpc_pages_and_carries_the_total(self):
+        # #208: one page of ten by default, an offset, and the total on each row.
+        for sql in SHIPPED:
+            signature = header(sql, "admin_list_login_history")
+            self.assertIn("p_limit int default 10", signature)
+            self.assertIn("p_offset int default 0", signature)
+            self.assertIn("total_count bigint", signature)
+            self.assertIn(
+                "count(*) over () as total_count",
+                body(sql, "admin_list_login_history"),
+            )
+
+    def test_old_rows_are_hidden_by_the_read_rpc(self):
+        # #208: the retention window holds even before the prune trigger fires.
+        for sql in SHIPPED:
+            self.assertIn(
+                "and lh.occurred_at >= now() - interval '30 days'",
+                body(sql, "admin_list_login_history"),
             )
 
     def test_the_projection_never_returns_the_auth_user_id(self):
@@ -419,22 +445,20 @@ class ReadRpc(unittest.TestCase):
 
 
 class RetentionRpc(unittest.TestCase):
-    def test_prune_rpc_is_definer_guarded_and_validated(self):
+    def test_prune_rpc_is_definer_guarded_and_has_no_window(self):
         for sql in PRUNE_SHIPPED:
             signature = header(sql, "admin_prune_login_history")
             fn = body(sql, "admin_prune_login_history")
             self.assertIn("returns bigint", signature)
             self.assertIn("security definer", signature)
             self.assertIn("set search_path = public, pg_temp", signature)
-            self.assertIn("p_retain_days integer default 90", signature)
+            # #208: the window is fixed, so there is no parameter to widen it.
+            self.assertNotIn("p_retain_days", signature)
             self.assertIn("errcode = '42501'", fn)
             self.assertIn(
                 "coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') <> "
                 "'central_admin'", fn)
-            # #155: the server enforces the same 30-day floor as the UI.
-            self.assertIn("p_retain_days is null or p_retain_days < 30", fn)
-            self.assertNotIn("p_retain_days is null or p_retain_days < 1", fn)
-            self.assertIn("errcode = '22023'", fn)
+            self.assertIn("lh.occurred_at < now() - interval '30 days'", fn)
 
     def test_prune_writes_an_audit_row_inside_the_same_call(self):
         for sql in PRUNE_SHIPPED:
@@ -442,8 +466,7 @@ class RetentionRpc(unittest.TestCase):
             self.assertIn(
                 "insert into public.login_history_prune_audit "
                 "(pruned_by, retain_days, deleted_count)", fn)
-            self.assertIn(
-                "values (auth.uid(), p_retain_days, v_deleted)", fn)
+            self.assertIn("values (auth.uid(), 30, v_deleted)", fn)
             self.assertLess(
                 fn.index("get diagnostics v_deleted = row_count"),
                 fn.index("insert into public.login_history_prune_audit"),
@@ -453,8 +476,44 @@ class RetentionRpc(unittest.TestCase):
                 fn.index("return v_deleted"),
             )
 
-    def test_prune_audit_table_is_private(self):
+    def test_retention_trigger_prunes_on_write(self):
+        # #208: a statement-level trigger removes expired rows on the next write,
+        # so record_login_attempt's rate limiting is untouched.
         for sql in PRUNE_SHIPPED:
+            signature = header(sql, "prune_login_history_retention")
+            fn = body(sql, "prune_login_history_retention")
+            self.assertIn("returns trigger", signature)
+            self.assertIn("security definer", signature)
+            self.assertIn("set search_path = public, pg_temp", signature)
+            self.assertIn(
+                "delete from public.login_history lh "
+                "where lh.occurred_at < now() - interval '30 days'",
+                fn,
+            )
+            self.assertIn("return null", fn)
+            self.assertIn(
+                "drop trigger if exists login_history_retention_30d "
+                "on public.login_history",
+                sql,
+            )
+            self.assertIn(
+                "create trigger login_history_retention_30d "
+                "after insert on public.login_history for each statement "
+                "execute function public.prune_login_history_retention()",
+                sql,
+            )
+            revoke = sql[
+                sql.index(
+                    "revoke all on function "
+                    "public.prune_login_history_retention"
+                ):
+            ].split(";", 1)[0]
+            self.assertIn(
+                "from public, anon, authenticated, service_role", revoke
+            )
+
+    def test_prune_audit_table_is_private(self):
+        for sql in AUDIT_TABLE_SHIPPED:
             self.assertIn(
                 "create table if not exists public.login_history_prune_audit ( "
                 "id uuid primary key default gen_random_uuid(), "
@@ -483,8 +542,7 @@ class RetentionRpc(unittest.TestCase):
             fn = body(sql, "admin_prune_login_history")
             self.assertIn("delete from public.login_history lh", fn)
             self.assertIn(
-                "lh.occurred_at < now() - make_interval(days => p_retain_days)",
-                fn)
+                "lh.occurred_at < now() - interval '30 days'", fn)
             self.assertIn("get diagnostics v_deleted = row_count", fn)
             self.assertIn("return v_deleted", fn)
             revoke = sql[sql.index("revoke all on function public.admin_prune_login_history"):].split(";", 1)[0]
@@ -497,7 +555,10 @@ class RetentionRpc(unittest.TestCase):
 class SchemaMirror(unittest.TestCase):
     def test_ai_service_schema_matches_the_migration(self):
         # Each function is compared with the migration that last replaced it.
-        latest = {"record_login_attempt": IP_FIRST, "admin_list_login_history": MIGRATION}
+        latest = {
+            "record_login_attempt": IP_FIRST,
+            "admin_list_login_history": PAGINATION,
+        }
         for name in FUNCTIONS:
             self.assertEqual(
                 header(latest[name], name),
@@ -514,10 +575,26 @@ class SchemaMirror(unittest.TestCase):
         name = "admin_prune_login_history"
         for part in (header, body):
             self.assertEqual(
-                part(PRUNE_AUDIT, name),
+                part(PAGINATION, name),
                 part(SCHEMA, name),
                 f"{name} drifted between the migration and schema.sql",
             )
+
+    def test_retention_trigger_matches_the_migration(self):
+        name = "prune_login_history_retention"
+        for part in (header, body):
+            self.assertEqual(
+                part(PAGINATION, name),
+                part(SCHEMA, name),
+                f"{name} drifted between the migration and schema.sql",
+            )
+        # The trigger itself is schema, not a function body.
+        self.assertIn(
+            "create trigger login_history_retention_30d "
+            "after insert on public.login_history for each statement "
+            "execute function public.prune_login_history_retention()",
+            SCHEMA,
+        )
 
 
 if __name__ == "__main__":

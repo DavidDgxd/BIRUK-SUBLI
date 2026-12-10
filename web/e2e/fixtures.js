@@ -201,6 +201,7 @@ export { expect };
 /** Every route under test, with the session it needs to render its content. */
 export const ROUTES = [
   { path: '/', role: null },
+  { path: '/terms', role: null },
   { path: '/search', role: null },
   { path: '/search?q=umbrella', role: null },
   { path: '/browse', role: null },

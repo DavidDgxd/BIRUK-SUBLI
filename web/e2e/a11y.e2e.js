@@ -137,6 +137,7 @@ test.describe('a11y /staff/intake receipt with lost-report flags', () => {
       await page.getByLabel('Item Name').fill('Black folding umbrella');
       await page.getByLabel('Category').selectOption('General');
       await page.getByLabel('Storage location').fill('Locker 3, Bin A');
+      await page.getByLabel('Received by').fill('Rosa Reyes');
       // #212: the photo caption fills Item Name only, so the notes are typed.
       await page
         .getByLabel('Private verification notes')
@@ -199,6 +200,7 @@ test.describe('a11y /staff/intake receipt for Documents / IDs', () => {
       await page.getByLabel('Item Name').fill('Juan Dela Cruz UB ID');
       await page.getByLabel('Category').selectOption('Documents / IDs');
       await page.getByLabel('Storage location').fill('Locker 3, Bin C');
+      await page.getByLabel('Received by').fill('Rosa Reyes');
       // #212: the photo caption fills Item Name only, so the notes are typed.
       await page
         .getByLabel('Private verification notes')

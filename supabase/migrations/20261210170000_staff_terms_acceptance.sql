@@ -5,9 +5,10 @@
 -- the officer ticks the acknowledgement checkbox. Every new row then carries
 -- the version and the acceptance time.
 --
--- This migration sorts after #231's contact-format migration, so the replaced
--- submit_staff_custody keeps the is_valid_contact() guard as well as adding the
--- terms parameter.
+-- This migration sorts after #231's contact-format migration and #257's US-43
+-- handler-name migration, so the replaced submit_staff_custody keeps the
+-- is_valid_contact() guard and the received_by_name validation while adding
+-- the terms parameter.
 --
 -- The pair is constrained together, so a direct insert cannot store an
 -- acknowledgement time with no version (or the reverse).
@@ -22,12 +23,16 @@ alter table public.items
     add constraint items_terms_acknowledged_together
     check ((terms_version is null) = (terms_acknowledged_at is null));
 
--- The signature gains a parameter, so the old 15-argument function is dropped
--- rather than replaced. Re-issue the same grants afterwards: the web client
--- still runs on the dev anon session until real staff auth lands.
+-- The signature gains a parameter, so the old 15/16-argument functions are
+-- dropped rather than replaced. Re-issue the same grants afterwards: the web
+-- client still runs on the dev anon session until real staff auth lands.
 drop function if exists public.submit_staff_custody(
     text, text, text, text, text, text, vector, date, numeric,
     text, text, uuid, text, vector, vector
+);
+drop function if exists public.submit_staff_custody(
+    text, text, text, text, text, text, vector, date, numeric,
+    text, text, uuid, text, vector, vector, text
 );
 
 create or replace function public.submit_staff_custody(
@@ -46,6 +51,7 @@ create or replace function public.submit_staff_custody(
     p_ai_caption       text default null,
     p_text_embedding   vector(384) default null,
     p_image_embedding  vector(512) default null,
+    p_received_by_name text default null,
     p_terms_version    text default null
 )
 returns table (
@@ -62,6 +68,7 @@ declare
     v_category text;
     v_is_cash  boolean := false;
     v_amount   numeric(10, 2) := 0.00;
+    v_received_by_name text := btrim(coalesce(p_received_by_name, ''));
     v_terms_version text := nullif(btrim(coalesce(p_terms_version, '')), '');
 begin
     if p_office_id is null or btrim(p_office_id) = '' then
@@ -98,6 +105,14 @@ begin
         raise exception 'Enter a valid email address or mobile number.'
             using errcode = '22023';
     end if;
+    -- US-43: the staff member working the counter is recorded by name.
+    if v_received_by_name = '' then
+        raise exception 'A received-by name is required.' using errcode = '22023';
+    end if;
+    if char_length(v_received_by_name) > 80 then
+        raise exception 'The received-by name must be 80 characters or fewer.'
+            using errcode = '22023';
+    end if;
 
     if p_found_report_id is not null then
         update public.found_reports
@@ -130,7 +145,7 @@ begin
         holding_office_id, logging_office_id,
         storage_location, embedding, text_embedding, image_embedding,
         is_cash, cash_amount, finder_name, finder_contact,
-        ai_caption, terms_version, terms_acknowledged_at
+        ai_caption, received_by_name, terms_version, terms_acknowledged_at
     ) values (
         btrim(p_title),
         btrim(p_description),
@@ -149,6 +164,7 @@ begin
         nullif(btrim(coalesce(p_finder_name, '')), ''),
         nullif(btrim(coalesce(p_finder_contact, '')), ''),
         nullif(btrim(coalesce(p_ai_caption, '')), ''),
+        v_received_by_name,
         v_terms_version,
         case when v_terms_version is null then null else now() end
     )
@@ -162,10 +178,10 @@ $$;
 
 revoke all on function public.submit_staff_custody(
     text, text, text, text, text, text, vector, date, numeric,
-    text, text, uuid, text, vector, vector, text
+    text, text, uuid, text, vector, vector, text, text
 ) from public;
 
 grant execute on function public.submit_staff_custody(
     text, text, text, text, text, text, vector, date, numeric,
-    text, text, uuid, text, vector, vector, text
+    text, text, uuid, text, vector, vector, text, text
 ) to anon, authenticated;

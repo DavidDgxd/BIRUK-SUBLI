@@ -486,12 +486,19 @@ describe('US-39 terms acceptance', () => {
     combineEmbeddings.mockImplementation((vectors) => vectors[0]);
   });
 
-  it('sends the accepted terms version with the intake', async () => {
-    await submitStaffCustody({ ...CUSTODY, termsVersion: '2026-12-08' });
+  it('sends the accepted terms version and handler name with the intake', async () => {
+    await submitStaffCustody({
+      ...CUSTODY,
+      receivedByName: '  Rosa Reyes ',
+      termsVersion: '2026-12-08',
+    });
 
     expect(rpc).toHaveBeenCalledWith(
       'submit_staff_custody',
-      expect.objectContaining({ p_terms_version: '2026-12-08' }),
+      expect.objectContaining({
+        p_received_by_name: 'Rosa Reyes',
+        p_terms_version: '2026-12-08',
+      }),
     );
   });
 

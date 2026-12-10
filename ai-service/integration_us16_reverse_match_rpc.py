@@ -462,7 +462,7 @@ EXPECTED_IDENTITY = {
         "p_embedding vector, p_date_received date, p_cash_amount numeric, "
         "p_finder_name text, p_finder_contact text, p_found_report_id uuid, "
         "p_ai_caption text, p_text_embedding vector, "
-        "p_image_embedding vector"
+        "p_image_embedding vector, p_received_by_name text"
     ),
 }
 
@@ -596,6 +596,7 @@ class ReverseMatchRpcTests(unittest.TestCase):
                 "p_image_url": "https://example.test/umbrella.webp",
                 "p_category": "General",
                 "p_embedding": json.dumps(SAME),
+                "p_received_by_name": "Rosa Reyes",
             },
             self.auth_key,
         )
@@ -733,6 +734,7 @@ class ReverseMatchRpcTests(unittest.TestCase):
                 "p_storage_location": "Locker 5",
                 "p_image_url": "https://example.test/anon.webp",
                 "p_embedding": json.dumps(SAME),
+                "p_received_by_name": "Rosa Reyes",
             },
             self.anon_key,
         )

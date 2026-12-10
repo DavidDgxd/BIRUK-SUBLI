@@ -10,6 +10,7 @@ import { useStaffAuth } from '../context/StaffAuthContext.jsx';
 import { fetchCustodyRecord } from '../lib/itemCustody.js';
 import { fetchPublicItem } from '../lib/itemDetails.js';
 import { releaseItemAtCounter } from '../lib/itemRelease.js';
+import { validateHandlerName } from '../lib/handlerName.js';
 import { fetchPrivateNotes } from '../lib/staffItems.js';
 import {
   art720Reward,
@@ -94,6 +95,8 @@ export default function ItemDetails() {
   const [transferredTo, setTransferredTo] = useState('');
   const [claimantName, setClaimantName] = useState('');
   const [claimantIdRef, setClaimantIdRef] = useState('');
+  const [releasedByName, setReleasedByName] = useState('');
+  const [releasedByError, setReleasedByError] = useState('');
   const [releaseNotes, setReleaseNotes] = useState('');
   const [releaseStatus, setReleaseStatus] = useState('idle');
   const [releaseError, setReleaseError] = useState('');
@@ -113,10 +116,13 @@ export default function ItemDetails() {
   const transferSelectId = useId();
   const releaseNameRef = useRef(null);
   const releaseIdRef = useRef(null);
+  const releasedByRef = useRef(null);
   const cancelReasonRef = useRef(null);
   const oneTenthReceiptRef = useRef(null);
   const releaseNameId = useId();
   const releaseIdFieldId = useId();
+  const releasedById = useId();
+  const releasedByErrorId = useId();
   const releaseNotesId = useId();
   const cancelReasonId = useId();
   const oneTenthReceiptId = useId();
@@ -153,6 +159,8 @@ export default function ItemDetails() {
     setTransferStatus('idle');
     setClaimantName('');
     setClaimantIdRef('');
+    setReleasedByName('');
+    setReleasedByError('');
     setReleaseNotes('');
     setReleaseError('');
     setReleaseStatus('idle');
@@ -416,6 +424,7 @@ export default function ItemDetails() {
   async function handleRelease(event) {
     event.preventDefault();
     if (releaseStatus === 'saving') return;
+    setReleasedByError('');
 
     const cleanName = claimantName.trim();
     const cleanIdRef = claimantIdRef.trim();
@@ -430,8 +439,18 @@ export default function ItemDetails() {
       releaseIdRef.current?.focus();
       return;
     }
+    const cleanReleasedBy = releasedByName.trim();
+    const handlerError = validateHandlerName(cleanReleasedBy, {
+      emptyMessage: 'Enter your name as the staff releasing this item.',
+    });
+    if (handlerError) {
+      setReleasedByError(handlerError);
+      releasedByRef.current?.focus();
+      return;
+    }
 
     setReleaseError('');
+    setReleasedByError('');
     setReleaseStatus('saving');
 
     // A confirm that beats the cash check waits for it here instead of being
@@ -481,6 +500,7 @@ export default function ItemDetails() {
         officeId: staffOffice.id,
         claimantName: cleanName,
         claimantIdRef: cleanIdRef,
+        releasedByName: cleanReleasedBy,
         releaseNotes: holding.isCash
           ? withOwnerClaimRewardNote(releaseNotes, holding.cashAmount)
           : releaseNotes,
@@ -491,6 +511,8 @@ export default function ItemDetails() {
       setReleasedTo(released.claimantName);
       setClaimantName('');
       setClaimantIdRef('');
+      setReleasedByName('');
+      setReleasedByError('');
       setReleaseNotes('');
       setCancelReason('');
       setOneTenthReceipt('');
@@ -633,7 +655,8 @@ export default function ItemDetails() {
                 </h1>
                 <p className="item-meta">
                   {custodyRecord.category}. Reference {custodyRecord.refCode}.
-                  Held at {custodyRecord.holdingOfficeName}.
+                  Held at {custodyRecord.holdingOfficeName}. Received by{' '}
+                  {custodyRecord.receivedByName ?? 'Not recorded'}.
                 </p>
                 <p className="status-note">
                   <Icon name="lock" />
@@ -693,6 +716,8 @@ export default function ItemDetails() {
                   <p className="item-meta">
                     {item.category}. Reference {item.ref_code}.
                     {logged && ` Logged ${logged}.`}
+                    {item.received_by_name &&
+                      ` Received by ${item.received_by_name}.`}
                     {match?.percent != null &&
                       ` ${match.percent}% search match.`}
                   </p>
@@ -954,6 +979,45 @@ export default function ItemDetails() {
                           ID type and the last four characters only. Do not
                           record the full ID number.
                         </p>
+                      </div>
+
+                      <div className="field">
+                        <label className="field__label" htmlFor={releasedById}>
+                          Released by
+                        </label>
+                        <input
+                          id={releasedById}
+                          ref={releasedByRef}
+                          className="field__control"
+                          type="text"
+                          value={releasedByName}
+                          onChange={(event) => {
+                            setReleasedByName(event.target.value);
+                            if (releasedByError) setReleasedByError('');
+                            setReleaseError('');
+                          }}
+                          autoComplete="off"
+                          maxLength={80}
+                          required
+                          disabled={releaseStatus === 'saving'}
+                          aria-describedby={
+                            releasedByError ? releasedByErrorId : undefined
+                          }
+                          aria-invalid={releasedByError ? 'true' : undefined}
+                        />
+                        <p className="field__hint">
+                          Your name is recorded with the release so the
+                          office knows who handed the item over.
+                        </p>
+                        {releasedByError && (
+                          <p
+                            className="field__error"
+                            id={releasedByErrorId}
+                            role="alert"
+                          >
+                            {releasedByError}
+                          </p>
+                        )}
                       </div>
 
                       {rewardDue && (

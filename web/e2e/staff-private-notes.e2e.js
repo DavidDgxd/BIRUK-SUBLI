@@ -32,6 +32,8 @@ const PUBLIC_ITEM = {
   counter_hours: OFFICE.counter_hours,
   office_address: OFFICE.address,
   created_at: '2026-11-20T01:00:00Z',
+  // US-43: get_item_public returns this only to signed-in staff.
+  received_by_name: 'Rosa Reyes',
 };
 
 /**
@@ -90,6 +92,7 @@ test.describe('private notes for the holding office', () => {
 
     await openRoute(page, `/items/${ITEM_ID}`);
     await expect(notesRegion(page)).toContainText(NOTES);
+    await expect(page.getByText('Received by Rosa Reyes.')).toBeVisible();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Brown envelope' }),
     ).toBeFocused();
@@ -188,7 +191,11 @@ for (const [label, role] of [
 
     test('never asks for or shows the private notes', async ({ page }) => {
       const notesRequests = await mockItems(page);
-      await page.route('**/rest/v1/rpc/get_item_public', (route) => json(route, [PUBLIC_ITEM]));
+      // The real RPC nulls received_by_name for anon; the admin gets it.
+      const row = role
+        ? PUBLIC_ITEM
+        : { ...PUBLIC_ITEM, received_by_name: null };
+      await page.route('**/rest/v1/rpc/get_item_public', (route) => json(route, [row]));
 
       await openRoute(page, `/items/${ITEM_ID}`);
       await expect(
@@ -196,6 +203,11 @@ for (const [label, role] of [
       ).toBeVisible();
       await expect(notesRegion(page)).toHaveCount(0);
       await expect(page.getByText(NOTES)).toHaveCount(0);
+      if (role) {
+        await expect(page.getByText('Received by Rosa Reyes.')).toBeVisible();
+      } else {
+        await expect(page.getByText(/Received by/)).toHaveCount(0);
+      }
       expect(notesRequests).toEqual([]);
     });
   });

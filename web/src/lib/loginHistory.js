@@ -214,9 +214,45 @@ export function mapLoginHistoryRow(row) {
   };
 }
 
+/** Ten rows per page; rows older than 30 days are dropped. */
+export const LOGIN_HISTORY_PAGE_SIZE = 10;
+export const LOGIN_HISTORY_RETENTION_DAYS = 30;
+
+/** Matches the page-size ceiling in the RPC. */
+const MAX_PAGE_SIZE = 100;
+
+function normalisePageSize(pageSize) {
+  const size = Math.trunc(Number(pageSize));
+  if (!Number.isFinite(size) || size < 1) return LOGIN_HISTORY_PAGE_SIZE;
+  return Math.min(size, MAX_PAGE_SIZE);
+}
+
+/** One-based page number to the RPC's zero-based row offset. */
+export function loginHistoryOffset(page, pageSize = LOGIN_HISTORY_PAGE_SIZE) {
+  const size = normalisePageSize(pageSize);
+  const current = Math.max(1, Math.trunc(Number(page)) || 1);
+  return (current - 1) * size;
+}
+
+/** Clamps a page to the last page that still has rows (never below 1). */
+export function clampLoginHistoryPage(
+  page,
+  totalCount,
+  pageSize = LOGIN_HISTORY_PAGE_SIZE,
+) {
+  const size = normalisePageSize(pageSize);
+  const total = Math.max(0, Math.trunc(Number(totalCount)) || 0);
+  const lastPage = Math.max(1, Math.ceil(total / size));
+  const current = Math.max(1, Math.trunc(Number(page)) || 1);
+  return Math.min(current, lastPage);
+}
+
 /**
  * Newest-first page of the log for the central admin. The RPC re-checks the
  * role claim, so a 42501 here means the session is not an admin session.
+ *
+ * Resolves to `{ rows, totalCount }`. An empty page has no total of its own, so
+ * the caller keeps the last known count and clamps the page instead.
  */
 export async function fetchLoginHistory(
   {
@@ -226,11 +262,12 @@ export async function fetchLoginHistory(
     dateFrom = null,
     dateTo = null,
     role = null,
-    limit = 100,
+    page = 1,
+    pageSize = LOGIN_HISTORY_PAGE_SIZE,
   } = {},
   { signal } = {},
 ) {
-  const requested = Math.trunc(Number(limit));
+  const size = normalisePageSize(pageSize);
   let query = supabase.rpc('admin_list_login_history', {
     p_office_id: officeId || null,
     p_search: clip(search) || null,
@@ -238,7 +275,8 @@ export async function fetchLoginHistory(
     p_status: status === 'success' || status === 'failed' ? status : null,
     p_date_from: manilaDateBoundary(dateFrom, false),
     p_date_to: manilaDateBoundary(dateTo, true),
-    p_limit: Math.min(Math.max(requested || 100, 1), 500),
+    p_limit: size,
+    p_offset: loginHistoryOffset(page, size),
     // Filtered on the server so older rows are not missed beyond the page.
     p_role:
       role === 'office_staff' || role === 'central_admin' || role === 'unknown'
@@ -255,11 +293,12 @@ export async function fetchLoginHistory(
     );
   }
 
-  return (data ?? []).map(mapLoginHistoryRow);
+  const raw = data ?? [];
+  return {
+    rows: raw.map(mapLoginHistoryRow),
+    totalCount: raw.length > 0 ? Number(raw[0].total_count ?? 0) : 0,
+  };
 }
-
-/** Matches the RPC's floor: the UI never offers a shorter window. */
-export const MIN_RETAIN_DAYS = 30;
 
 /** Columns the admin table already shows; never add user_id or hidden data. */
 const CSV_COLUMNS = [
@@ -286,14 +325,9 @@ export function loginHistoryCsvFilename(now = new Date()) {
   return `login-history-${stamp}.csv`;
 }
 
-/** Prunes rows older than retainDays; the RPC re-checks the admin claim. */
-export async function pruneLoginHistory({ retainDays = 90 } = {}, { signal } = {}) {
-  const days = Math.trunc(Number(retainDays));
-  let query = supabase.rpc('admin_prune_login_history', {
-    p_retain_days: Number.isFinite(days)
-      ? Math.max(days, MIN_RETAIN_DAYS)
-      : MIN_RETAIN_DAYS,
-  });
+/** Prunes rows older than the fixed 30-day window; the RPC re-checks the admin claim. */
+export async function pruneLoginHistory({ signal } = {}) {
+  let query = supabase.rpc('admin_prune_login_history');
   if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
   if (error) {
