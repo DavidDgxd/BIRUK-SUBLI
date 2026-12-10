@@ -35,6 +35,16 @@ describe('public item browse', () => {
     expect(await listRecentItems()).toHaveLength(6);
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_limit: 7, p_offset: 0 });
   });
+  it('drops cash rows a stale RPC still returns, keeping the next-page flag (#237)', async () => {
+    const rows = Array.from({ length: 13 }, (_, i) => row(i));
+    rows[0] = row('cash', { category: 'Cash' });
+    rows[1] = row('cash-flag', { category: 'Other', is_cash: true });
+    rpc.mockReturnValue(response(rows));
+    const result = await listPublicItems();
+    expect(result.items.map((item) => item.id)).not.toEqual(expect.arrayContaining(['cash', 'cash-flag']));
+    expect(result.items).toHaveLength(BROWSE_PAGE_SIZE - 2);
+    expect(result.hasNext).toBe(true);
+  });
   it('redacts cash and both document category spellings in the browser', () => {
     const cash = normalizePublicItem(row('cash', { title: 'Brown envelope', category: 'Cash', is_cash: true, cash_amount: 5000, image_url: 'cash.jpg', description: 'Serial 123', storage_location: 'Locker B', finder_name: 'Private Finder', claimant_name: 'Private Claimant' }));
     expect(cash).toMatchObject({ title: 'Cash', category: 'Cash', image_url: null });

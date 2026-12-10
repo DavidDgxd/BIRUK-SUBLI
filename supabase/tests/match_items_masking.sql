@@ -295,3 +295,54 @@ begin
         raise exception 'unknown legacy category changed: %', legacy_category;
     end if;
 end $$;
+
+-- Issue #237: found cash is left out of every public listing, so no result,
+-- page or count reveals whether any cash is held. Documents stay masked, and
+-- get_item_public still returns cash for the staff item page.
+create or replace function public.cosine_similarity_or_null(p_left vector, p_right vector)
+returns float language sql immutable set search_path = public, pg_temp as $$
+    select case when vector_norm(p_left) > 0 and vector_norm(p_right) > 0 then 1 - (p_left <=> p_right) end
+$$;
+
+\ir ../migrations/20261210150000_issue237_hide_cash_from_public_search.sql
+
+create temp table listings_237 as
+    select 'match_items' rpc, q.text, m.id, m.title from (values ('cash'), ('cash documents'), ('umbrella')) q(text)
+        cross join lateral public.match_items(pg_temp.vec(1, 0), 0.55, 50, null, null, null, q.text) m
+    union all select 'match_items_hybrid', q.text, h.id, h.title from (values ('cash'), ('cash documents'), ('umbrella')) q(text)
+        cross join lateral public.match_items_hybrid(pg_temp.vec(1, 0), 0.55, 50, null, null, null, q.text) h
+    union all select 'match_items_two_tower', q.text, t.id, t.title from (values ('cash'), ('cash documents'), ('umbrella')) q(text)
+        cross join lateral public.match_items_two_tower(pg_temp.vec384(1, 0), pg_temp.vec(1, 0), 0.0, 50, null, null, null, q.text) t
+    union all select 'list_public_items', null, p.id, p.title from public.list_public_items(25, 0, null, null, null) p;
+
+do $$
+declare
+    n int;
+begin
+    -- No cash row from any listing RPC, even for a query that names cash.
+    select count(*) into n from listings_237 l join public.items i on i.id = l.id
+    where i.is_cash or i.category = 'Cash' or l.title = 'Cash';
+    if n > 0 then raise exception '#237: % cash rows still listed publicly', n; end if;
+
+    -- Documents stay listed (masked) behind a public keyword hit, and an
+    -- ordinary item still matches.
+    select count(*) into n
+    from (values ('match_items'), ('match_items_hybrid'), ('match_items_two_tower')) r(rpc)
+    cross join (values ('cash documents', '11111111-1111-1111-1111-111111111104'::uuid, 'Documents / IDs'),
+                       ('cash documents', '11111111-1111-1111-1111-111111111105'::uuid, 'Documents / IDs'),
+                       ('umbrella', '11111111-1111-1111-1111-111111111101'::uuid, 'Blue umbrella')) e(text, id, title)
+    left join listings_237 l on l.rpc = r.rpc and l.text = e.text and l.id = e.id
+    where l.title is distinct from e.title;
+    if n > 0 then raise exception '#237: % expected non-cash search rows were lost', n; end if;
+
+    -- Browse lists every held non-cash row.
+    select count(*) into n from public.items i
+    where i.status = 'held' and not i.is_cash and i.category is distinct from 'Cash'
+      and i.id not in (select id from listings_237 where rpc = 'list_public_items');
+    if n > 0 then raise exception '#237: % held non-cash rows missing from browse', n; end if;
+
+    -- The item page (also used by staff) still opens cash, still masked.
+    select count(*) into n from public.get_item_public('11111111-1111-1111-1111-111111111103') g
+    where g.title = 'Cash' and g.category = 'Cash' and g.image_url is null;
+    if n <> 1 then raise exception '#237: get_item_public no longer returns masked cash'; end if;
+end $$;

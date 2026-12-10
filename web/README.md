@@ -120,13 +120,21 @@ separately in `items.ai_caption` — the Item Name is capped at
 `MAX_TITLE_LENGTH`, but the untruncated caption is what reaches `ai_caption` and
 the announcement draft.
 
-The color filter is prepended to the text before embedding, so it participates in
-the text tower.
-
 US-15: only items still in custody are eligible. `match_items_two_tower` excludes
 `released`, `resolved`, `transferred` and `disposed` rows before ranking, and
 `searchItems.js` repeats that status guard on the returned page so a stale RPC
 or a status change mid-query cannot surface an item that is already gone.
+
+#237: found cash is never a public result. `match_items_two_tower`,
+`match_items_hybrid`, `match_items` and `list_public_items` leave cash rows out
+(by `is_cash` or the Cash category), so no result, page or count shows whether
+any cash is held. `searchItems.js` and `publicItems.js` drop cash again in case a
+stale RPC returns it. A search containing a money word (`isCashQuery()` in
+`src/lib/publicMasking.js`: cash, money, pera, salapi, kuarta, barya, coins, pesos and similar)
+shows one **Lost money?** card linking to `/offices`, whether or not any cash is
+held, so the card reveals nothing. Documents / IDs are still listed, masked.
+`get_item_public` still returns masked cash, because staff open cash items on the
+same `/items/:id` page; an item id is only reachable from a listing.
 
 US-20 adds a filter bar on the results page. The holding-office and receipt-date
 range are applied by the RPC (`filter_office`, `date_from`, `date_to`) before its
@@ -148,7 +156,7 @@ shared.
 | `/terms` | Terms and handling rules, with the intake acknowledgement version (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
-| `/staff/items` | Items currently held by the signed-in office, with their private verification notes (built) |
+| `/staff/items` | Items currently held by the signed-in office, with their private verification notes and one dashboard search for held items and lost-report codes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |
@@ -157,8 +165,6 @@ shared.
 
 - `?q=<text>`: free text, English or Filipino. Synonym expansion and embedding
   happen server side; the results page shows the synonyms that were added.
-- `?color=<color>`: optional lowercase color filter (`black`, `white`, `gray`,
-  `brown`, `red`, `blue`, `green`, `yellow`).
 - `location.state.photo`: optional `File` (JPG, PNG or WebP, 8 MB max). It is
   lost on a hard reload, so the results page should handle it being absent.
 
@@ -322,6 +328,23 @@ escalate unclaimed food to the officer-in-charge for disposal under food-safety
 rules. Announcement drafts add a same-day holding notice in English and
 Filipino. Perishable titles, photos and categories stay visible publicly.
 
+## Dashboard search (`/staff/items`)
+
+US-42 adds one search box to the held-items page. Typing filters the
+already office-scoped list in the browser by title, category or reference code
+(`BS-…`); matching is case-insensitive and ignores surrounding whitespace, so
+clearing the box restores the full list without a reload. A complete
+lost-report code (`LR-…`) also calls `staffLookupLostReport` after a short
+debounce; a newer query aborts the older request. The result shows the same
+summary the counter already relies on (code, description, area, date lost and
+status) and can prefill the existing close panel, but never `contact_info`.
+Each held-item row keeps the office's own storage location and private
+verification notes (#205); they are never search keys, so typing a private mark
+cannot confirm that an item exists. Loading, empty, no-match, not-found and
+error states are separate.
+No office selector is involved: the held-items query keeps its
+`holding_office_id` and `status = 'held'` filters.
+
 ## Announcement drafts (US-24)
 
 The item receipt carries a ready-to-post announcement, editable and copyable
@@ -463,7 +486,7 @@ role is re-verified server-side on every admin action.
 ## Accessibility and QA checklist (landing page)
 
 - [x] Text contrast at least 4.5:1, non-text at least 3:1, in light and dark
-- [x] Tap targets at least 48x48px (color chips are 40px tall with a 48px hit area)
+- [x] Tap targets at least 48x48px
 - [x] No horizontal scroll at 360, 768 and 1280px
 - [x] Light and dark mode
 - [x] Icon-only buttons have `aria-label`; the photo preview has `alt`

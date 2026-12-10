@@ -6,6 +6,7 @@ import LostReportFlags from './LostReportFlags.jsx';
 import { captionImage, captionImageFromUrlOrNull } from '../lib/aiService.js';
 import {
   captionForSubmission,
+  captionOutcomeFor,
   captionSource,
   shouldApplyCaption,
   truncateAtWordBoundary,
@@ -124,6 +125,7 @@ export default function StaffIntakeForm({
   const captionControllerRef = useRef(null);
   const titleValueRef = useRef('');
   const autoFilledCaptionRef = useRef('');
+  const captionDismissedRef = useRef(false);
 
   const titleId = useId();
   const titleHintId = useId();
@@ -184,6 +186,7 @@ export default function StaffIntakeForm({
 
     const source = captionSource(photo);
     if (!source) {
+      captionDismissedRef.current = false;
       setCaptionSuggestion(null);
       setCaptionAccepted(false);
       // Capture the auto-filled text before clearing the ref: the state
@@ -200,6 +203,7 @@ export default function StaffIntakeForm({
 
     const controller = new AbortController();
     captionControllerRef.current = controller;
+    captionDismissedRef.current = false;
     setCaptionSuggestion({ status: 'loading' });
     setCaptionAccepted(false);
 
@@ -271,6 +275,7 @@ export default function StaffIntakeForm({
 
     const values = intakePrefillFromReport(prefillReport);
     captionControllerRef.current?.abort();
+    captionDismissedRef.current = false;
     autoFilledCaptionRef.current = '';
     titleValueRef.current = values.title;
     setCaptionSuggestion(null);
@@ -321,6 +326,7 @@ export default function StaffIntakeForm({
 
   function applyCaptionSuggestion() {
     if (captionSuggestion?.status !== 'ready') return;
+    captionDismissedRef.current = false;
     autoFilledCaptionRef.current = captionSuggestion.text;
     titleValueRef.current = captionSuggestion.text;
     setTitle(captionSuggestion.text);
@@ -330,6 +336,7 @@ export default function StaffIntakeForm({
 
   function dismissCaptionSuggestion() {
     captionControllerRef.current?.abort();
+    captionDismissedRef.current = true;
     setCaptionAccepted(false);
     setCaptionSuggestion(null);
     const autoFilled = autoFilledCaptionRef.current;
@@ -411,10 +418,18 @@ export default function StaffIntakeForm({
 
     const controller = new AbortController();
     controllerRef.current = controller;
+    // Auto-filled and kept unchanged also counts as accepted, so the full
+    // caption reaches the draft instead of only the shortened Item Name.
     const acceptedCaption = captionForSubmission(
       captionSuggestion,
-      captionAccepted,
+      captionAccepted || suggestionApplied,
     );
+    const captionOutcome = captionOutcomeFor({
+      suggestion: captionSuggestion,
+      accepted: captionAccepted,
+      dismissed: captionDismissedRef.current,
+      title: trimmedTitle,
+    });
     try {
       const result = await submitStaffCustody({
         officeId: office.id,
@@ -446,6 +461,7 @@ export default function StaffIntakeForm({
         staffEmail,
         aiCaption: acceptedCaption,
         aiCaptionTl: acceptedCaption ? captionSuggestion?.textTl ?? null : null,
+        captionOutcome,
         isCash,
         photoFile: photo.file ?? null,
         photoUrl: result.imageUrl,
@@ -471,6 +487,7 @@ export default function StaffIntakeForm({
 
   function startAnother() {
     captionControllerRef.current?.abort();
+    captionDismissedRef.current = false;
     autoFilledCaptionRef.current = '';
     titleValueRef.current = '';
     setCaptionSuggestion(null);
@@ -567,10 +584,10 @@ export default function StaffIntakeForm({
     return (
       <section className="state state--success receipt-panel" role="status">
         <h2 className="state__title" tabIndex={-1} ref={receiptRef}>
-          Item taken into custody
+          Item received at the {receipt.officeName}
         </h2>
         <p className="state__text">
-          The item is recorded at the {receipt.officeName} and can now be
+          The item was received at the {receipt.officeName} and can now be
           searched for. Give the reference code below to the finder.
         </p>
         <p className="receipt" ref={refCodeRef}>
@@ -618,6 +635,7 @@ export default function StaffIntakeForm({
             category: receipt.category,
             aiCaption: receipt.aiCaption,
             aiCaptionTl: receipt.aiCaptionTl,
+            captionOutcome: receipt.captionOutcome,
             officeName: receipt.officeName,
             counterHours: receipt.counterHours,
             isCash: receipt.isCash,

@@ -59,6 +59,8 @@ create or replace function public.mask_public_image_similarity(
 ) returns float language sql as $$ select 0::float $$;
 create or replace function public.search_tokens(q text) returns text[]
 language sql as $$ select '{}'::text[] $$;
+create or replace function public.is_valid_contact(p_contact text) returns boolean
+language sql as $$ select true $$;
 
 -- Stand-ins for client-callable RPCs that must keep their grants.
 create or replace function public.match_items(
@@ -80,6 +82,12 @@ grant execute on function public.get_item_public(uuid)
 
 \ir ../migrations/20261129200000_revoke_internal_helper_execute.sql
 
+-- is_valid_contact's revoke ships in the #231 contact migration, which
+-- cannot run against these stand-ins (it re-creates the save RPCs); apply
+-- its revoke to the stand-in directly.
+revoke all on function public.is_valid_contact(text)
+    from public, anon, authenticated, service_role;
+
 do $$
 declare
     v_helper text;
@@ -96,7 +104,8 @@ declare
         'public.mask_public_search_text(text, text, boolean)',
         'public.mask_public_similarity(float, text, boolean)',
         'public.mask_public_image_similarity(float, text, boolean)',
-        'public.search_tokens(text)'
+        'public.search_tokens(text)',
+        'public.is_valid_contact(text)'
     ];
 begin
     foreach v_helper in array v_helpers loop

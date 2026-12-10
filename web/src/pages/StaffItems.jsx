@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import SiteHeader from '../components/SiteHeader.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
@@ -6,36 +6,57 @@ import StaffGate from '../components/StaffGate.jsx';
 import StaffBar from '../components/StaffBar.jsx';
 import CloseLostReportPanel from '../components/CloseLostReportPanel.jsx';
 import CashReminders from '../components/CashReminders.jsx';
+import StaffSearchResults from '../components/StaffSearchResults.jsx';
 import Icon from '../components/Icon.jsx';
 import { useStaffAuth } from '../context/StaffAuthContext.jsx';
-import { listHeldItems } from '../lib/staffItems.js';
-
-function formatReceivedDate(value) {
-  if (!value) return null;
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(date);
-}
+import {
+  filterHeldItems,
+  isLostReportCode,
+  listHeldItems,
+  receivedRangeError,
+} from '../lib/staffItems.js';
+import { staffLookupLostReport } from '../lib/lostReport.js';
+import { manilaToday } from '../lib/cashReward.js';
 
 /*
  * Items held by the signed-in office (US-31), mounted at /staff/items.
  *
  * The counter needs a way to find something already in its custody without
- * going through the public search or remembering an item URL. The list is
- * scoped to the office session, and each row opens the existing item detail
- * page where the officer can transfer custody or record a release.
+ * going through the public search or remembering an item URL. US-42 adds one
+ * search box that filters those held items in place and, when the query looks
+ * like a lost-report reference code, looks the report up through the existing
+ * staff RPC. The list itself stays scoped to the office session.
+ *
+ * #239 adds "Received from" / "Received to" dates beside the search. Like the
+ * text, they narrow the already loaded list as soon as they change, and they
+ * live in page state rather than the URL, matching the search box.
  */
 export default function StaffItems() {
   const headingRef = useRef(null);
+  const searchRef = useRef(null);
   const { office } = useStaffAuth();
+  const searchId = useId();
+  const searchHintId = useId();
+  const fromRef = useRef(null);
+  const fromId = useId();
+  const toId = useId();
+  const datesHintId = useId();
+  const datesErrorId = useId();
 
   const [items, setItems] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+
+  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [lostLookupCode, setLostLookupCode] = useState('');
+  const [lostReport, setLostReport] = useState(null);
+  const [lostStatus, setLostStatus] = useState('idle');
+  const [lostError, setLostError] = useState('');
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const [closePrefill, setClosePrefill] = useState(null);
+  const [receivedFrom, setReceivedFrom] = useState('');
+  const [receivedTo, setReceivedTo] = useState('');
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -67,7 +88,112 @@ export default function StaffItems() {
     };
   }, [office, reloadKey]);
 
+  // Debounce the network lookup. Held-item filtering stays instant because it
+  // runs in the client against the already office-scoped rows. Only a complete
+  // LR- code can ever trigger a lookup, so any other keystroke skips the timer
+  // and clears the pending lookup immediately.
+  useEffect(() => {
+    const next = query.trim();
+    if (!isLostReportCode(next)) {
+      setDebouncedQuery('');
+      return undefined;
+    }
+
+    const timer = setTimeout(() => setDebouncedQuery(next), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    if (!isLostReportCode(debouncedQuery)) {
+      setLostLookupCode('');
+      setLostReport(null);
+      setLostStatus('idle');
+      setLostError('');
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    setLostLookupCode(debouncedQuery);
+    setLostReport(null);
+    setLostError('');
+    setLostStatus('loading');
+
+    staffLookupLostReport({
+      refCode: debouncedQuery,
+      signal: controller.signal,
+    })
+      .then((report) => {
+        if (!active) return;
+        if (!report) {
+          setLostStatus('not-found');
+          return;
+        }
+        setLostReport(report);
+        setLostStatus('found');
+      })
+      .catch((error) => {
+        if (!active || error.name === 'AbortError') return;
+        if (import.meta.env.DEV) console.error('[StaffItems]', error);
+        setLostStatus('error');
+        setLostError(
+          error.message ?? 'We could not look up that report right now.',
+        );
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [debouncedQuery, lookupAttempt]);
+
+  const cleanQuery = query.trim();
+  const today = manilaToday();
+  const rangeError = receivedRangeError(
+    { from: receivedFrom, to: receivedTo },
+    today,
+  );
+  // An invalid pair is shown as an error and not applied, so the list never
+  // silently narrows to an impossible range.
+  const appliedFrom = rangeError ? '' : receivedFrom;
+  const appliedTo = rangeError ? '' : receivedTo;
+  const heldMatches = useMemo(
+    () =>
+      filterHeldItems(items, cleanQuery, { from: appliedFrom, to: appliedTo }),
+    [items, cleanQuery, appliedFrom, appliedTo],
+  );
+  const hasDates = Boolean(receivedFrom || receivedTo);
+  // Only the field the error is about is marked and described by it. A
+  // reversed range is reported on "Received to", which its message names.
+  const errorField =
+    rangeError?.field === 'range' ? 'to' : (rangeError?.field ?? null);
+  const fromInvalid = errorField === 'from';
+  const toInvalid = errorField === 'to';
+  const fromDescribedBy = fromInvalid
+    ? `${datesHintId} ${datesErrorId}`
+    : datesHintId;
+  const toDescribedBy = toInvalid
+    ? `${datesHintId} ${datesErrorId}`
+    : datesHintId;
+  const lostCode =
+    isLostReportCode(cleanQuery) && lostLookupCode === cleanQuery;
   const loading = Boolean(office) && items === null;
+
+  function clearSearch() {
+    setQuery('');
+    searchRef.current?.focus();
+  }
+
+  function clearDates() {
+    setReceivedFrom('');
+    setReceivedTo('');
+    fromRef.current?.focus();
+  }
+
+  function openClosePanel(refCode) {
+    setClosePrefill({ refCode });
+  }
 
   return (
     <>
@@ -105,105 +231,133 @@ export default function StaffItems() {
 
               <CashReminders reloadKey={reloadKey} />
 
-              {loadError && (
-                <section className="state state--error" role="alert">
-                  <h3 className="state__title">Could not load held items</h3>
-                  <p className="state__text">{loadError}</p>
-                  <div className="state__actions">
+              <form
+                className="staff-search"
+                role="search"
+                aria-label="Dashboard search"
+                onSubmit={(event) => event.preventDefault()}
+                noValidate
+              >
+                <label className="field__label" htmlFor={searchId}>
+                  Search held items and lost-report codes
+                </label>
+                <div className="search-inline__field staff-search__field">
+                  <Icon
+                    name="search"
+                    className="search-inline__loupe"
+                    size={18}
+                    strokeWidth={1.5}
+                  />
+                  <input
+                    id={searchId}
+                    ref={searchRef}
+                    className="search-inline__input"
+                    type="search"
+                    autoComplete="off"
+                    enterKeyHint="search"
+                    placeholder="Title, BS- reference, or LR- report code"
+                    value={query}
+                    aria-describedby={searchHintId}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                  {query && (
                     <button
                       type="button"
-                      className="btn btn--primary"
-                      onClick={() => setReloadKey((key) => key + 1)}
+                      className="icon-btn search-inline__clear"
+                      onClick={clearSearch}
+                      aria-label="Clear search"
                     >
-                      <Icon name="refresh" />
-                      Try again
+                      <Icon name="close" size={18} strokeWidth={1.5} />
+                    </button>
+                  )}
+                </div>
+                <p className="field__hint" id={searchHintId}>
+                  Filters held items by title, category or reference code.
+                  Enter a complete LR- code to look up a lost report.
+                </p>
+
+                <div className="staff-search__dates">
+                  <div className="field">
+                    <label className="field__label" htmlFor={fromId}>
+                      Received from
+                    </label>
+                    <input
+                      id={fromId}
+                      ref={fromRef}
+                      className="field__control"
+                      type="date"
+                      value={receivedFrom}
+                      max={today}
+                      aria-invalid={fromInvalid || undefined}
+                      aria-describedby={fromDescribedBy}
+                      onChange={(event) => setReceivedFrom(event.target.value)}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label className="field__label" htmlFor={toId}>
+                      Received to
+                    </label>
+                    <input
+                      id={toId}
+                      className="field__control"
+                      type="date"
+                      value={receivedTo}
+                      min={receivedFrom || undefined}
+                      max={today}
+                      aria-invalid={toInvalid || undefined}
+                      aria-describedby={toDescribedBy}
+                      onChange={(event) => setReceivedTo(event.target.value)}
+                    />
+                  </div>
+
+                  <div className="staff-search__date-actions">
+                    <button
+                      type="button"
+                      className="btn btn--quiet"
+                      onClick={clearDates}
+                      disabled={!hasDates}
+                    >
+                      <Icon name="close" size={17} />
+                      Clear dates
                     </button>
                   </div>
-                </section>
-              )}
+                </div>
 
-              {loading && (
-                <p className="loading" role="status">
-                  <Icon name="hourglass_top" className="icon--pulse" />
-                  Loading held items…
+                <p className="field__hint" id={datesHintId}>
+                  Dates are when the item was received at your counter, by the
+                  Asia/Manila calendar. Both ends are included.
                 </p>
-              )}
 
-              {!loading && !loadError && items?.length === 0 && (
-                <section className="state" role="status">
-                  <h3 className="state__title">No items held right now</h3>
-                  <p className="state__text">
-                    Items logged at your counter will appear here until they are
-                    released or transferred.
-                  </p>
-                  <div className="state__actions">
-                    <Link className="btn btn--primary" to="/staff/intake">
-                      <Icon name="add_box" />
-                      Log an item
-                    </Link>
-                  </div>
-                </section>
-              )}
+                <div aria-live="polite">
+                  {rangeError && (
+                    <p className="form-error" id={datesErrorId}>
+                      <Icon name="error" size={18} />
+                      {rangeError.message}
+                    </p>
+                  )}
+                </div>
+              </form>
 
-              {!loading && !loadError && items?.length > 0 && (
-                <section
-                  className="staff-items"
-                  aria-label={`Items held at ${office?.name ?? 'your office'}`}
-                >
-                  <p className="results__count" role="status">
-                    {items.length} held {items.length === 1 ? 'item' : 'items'}
-                  </p>
-                  <ul className="staff-items__list">
-                    {items.map((item) => (
-                      <li key={item.id}>
-                        <Link className="staff-item" to={`/items/${item.id}`}>
-                          <span className="staff-item__body">
-                            <span className="staff-item__title">
-                              {item.title}
-                            </span>
-                            <span className="staff-item__meta">
-                              <span className="staff-item__ref">
-                                {item.ref_code}
-                              </span>
-                              {item.category && <span>{item.category}</span>}
-                              {formatReceivedDate(item.date_received) && (
-                                <span>
-                                  Received{' '}
-                                  {formatReceivedDate(item.date_received)}
-                                </span>
-                              )}
-                            </span>
-                            {item.storage_location && (
-                              <span className="staff-item__storage">
-                                <Icon name="inventory_2" size={16} />
-                                {item.storage_location}
-                              </span>
-                            )}
-                            {item.description?.trim() && (
-                              <span className="staff-item__notes">
-                                <Icon name="lock" size={16} />
-                                <span>
-                                  <span className="visually-hidden">
-                                    Private notes:{' '}
-                                  </span>
-                                  {item.description.trim()}
-                                </span>
-                              </span>
-                            )}
-                          </span>
-                          <Icon
-                            name="chevron_right"
-                            className="staff-item__chevron"
-                            size={18}
-                          />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
+              <StaffSearchResults
+                officeName={office?.name}
+                items={items}
+                matches={heldMatches}
+                query={cleanQuery}
+                receivedFrom={appliedFrom}
+                receivedTo={appliedTo}
+                loading={loading}
+                loadError={loadError}
+                lostCode={lostCode}
+                lostStatus={lostStatus}
+                lostReport={lostReport}
+                lostError={lostError}
+                onRetryLoad={() => setReloadKey((key) => key + 1)}
+                onRetryLookup={() => setLookupAttempt((attempt) => attempt + 1)}
+                onOpenClosePanel={openClosePanel}
+              />
 
-              <CloseLostReportPanel />
+              <CloseLostReportPanel prefill={closePrefill} />
             </>
           </StaffGate>
         </main>

@@ -298,6 +298,81 @@ test.describe('lost report date window (#189)', () => {
   });
 });
 
+test.describe('contact format (#231)', () => {
+  test('a badly formatted lost-report contact is rejected inline, a valid email passes', async ({
+    page,
+  }) => {
+    const sent = [];
+    await page.route('**/rest/v1/rpc/submit_lost_report', async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ ref_code: 'LR-0101' }]),
+      });
+    });
+
+    await openRoute(page, '/report/lost');
+    await page.getByLabel('What did you lose?').fill('Black umbrella');
+    await page.getByLabel('Where do you think you lost it?').fill('Session Road');
+
+    const contact = page.getByLabel('Contact information');
+    await contact.fill('hello world');
+    await page.locator('form [type=submit]').click();
+
+    await expect(
+      page.getByText('Enter a valid email address or mobile number'),
+    ).toBeVisible();
+    await expect(contact).toHaveAttribute('aria-invalid', 'true');
+    await expect(contact).toBeFocused();
+    expect(sent).toHaveLength(0);
+
+    await contact.fill('juan@example.com');
+    await page.locator('form [type=submit]').click();
+    await expect(page.locator('.receipt')).toHaveText('LR-0101');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].p_contact_info).toBe('juan@example.com');
+  });
+
+  test('a badly formatted found-report contact is rejected inline, a valid mobile passes', async ({
+    page,
+  }) => {
+    const sent = [];
+    await page.route('**/rest/v1/rpc/submit_found_report', async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify('FR-0101'),
+      });
+    });
+
+    await openRoute(page, '/report/found');
+    await page.getByLabel('What did you find?').fill('Black leather wallet');
+    await page.getByLabel('Where did you find it?').fill('Session Road');
+    await page
+      .locator('form input[type=file]')
+      .setInputFiles({ name: 'wallet.png', mimeType: 'image/png', buffer: PNG_1PX });
+
+    const contact = page.getByLabel('Contact information');
+    await contact.fill('67');
+    await page.getByRole('button', { name: 'Submit report' }).click();
+
+    await expect(
+      page.getByText('Enter a valid email address or mobile number'),
+    ).toBeVisible();
+    await expect(contact).toHaveAttribute('aria-invalid', 'true');
+    await expect(contact).toBeFocused();
+    expect(sent).toHaveLength(0);
+
+    await contact.fill('0917 555 1234');
+    await page.getByRole('button', { name: 'Submit report' }).click();
+    await expect(page.getByText('FR-0101')).toBeVisible();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].p_finder_contact).toBe('0917 555 1234');
+  });
+});
+
 test.describe('lost report contact hint (#193)', () => {
   test('the contact field tells reporters what happens if they leave it empty', async ({
     page,

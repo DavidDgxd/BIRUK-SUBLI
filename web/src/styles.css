@@ -2641,6 +2641,61 @@ textarea {
   color: var(--primary);
 }
 
+/* Dashboard search (US-42) ------------------------------------------------ */
+
+.staff-search {
+  display: grid;
+  gap: var(--space-2);
+  max-inline-size: 46rem;
+  margin-block-start: var(--space-5);
+}
+
+.staff-search__field {
+  min-inline-size: 0;
+}
+
+/* Received-date range beside the search (#239). */
+.staff-search__dates {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
+.staff-search__date-actions {
+  display: flex;
+}
+
+.staff-search .form-error {
+  margin-block-start: var(--space-1);
+}
+
+@media (min-width: 600px) {
+  .staff-search__dates {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    align-items: end;
+  }
+}
+
+.staff-lost {
+  max-inline-size: 46rem;
+  margin-block-start: var(--space-5);
+  padding: var(--space-4);
+  border: var(--border);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+}
+
+.staff-lost__title {
+  font-size: var(--text-lead);
+}
+
+.staff-lost__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+}
+
 /* Cash six-month reminders (US-28) --------------------------------------- */
 
 .cash-reminders {

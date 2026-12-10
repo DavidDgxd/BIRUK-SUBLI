@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import FieldLabel from './FieldLabel.jsx';
 import {
@@ -28,16 +28,37 @@ function formatDate(value) {
  * Lookup returns no contact details, and the closure always needs an explicit
  * confirmation click.
  */
-export default function CloseLostReportPanel() {
+export default function CloseLostReportPanel({ prefill = null }) {
   const [refCode, setRefCode] = useState('');
   const [report, setReport] = useState(null);
   const [status, setStatus] = useState('idle'); // idle | looking | found | not-found | error
   const [error, setError] = useState('');
   const [confirming, setConfirming] = useState(false);
   const controllerRef = useRef(null);
+  const sectionRef = useRef(null);
+  const inputRef = useRef(null);
   const headingId = useId();
   const refId = useId();
   const errorId = useId();
+
+  // US-42: a dashboard search result can hand its ref code to this existing
+  // counter action. Prefill and focus only — closing still needs the officer's
+  // own Look Up and confirmation clicks.
+  useEffect(() => {
+    if (!prefill?.refCode) return;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setRefCode(prefill.refCode);
+    setReport(null);
+    setConfirming(false);
+    setError('');
+    setStatus('idle');
+    inputRef.current?.focus();
+    sectionRef.current?.scrollIntoView?.({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  }, [prefill]);
 
   async function handleLookup(event) {
     event.preventDefault();
@@ -113,6 +134,7 @@ export default function CloseLostReportPanel() {
   return (
     <section
       className="counter-close"
+      ref={sectionRef}
       aria-labelledby={headingId}
       aria-describedby={`${headingId}-hint`}
     >
@@ -138,6 +160,7 @@ export default function CloseLostReportPanel() {
           </FieldLabel>
           <input
             id={refId}
+            ref={inputRef}
             className="field__control field__control--mono"
             type="text"
             autoComplete="off"
