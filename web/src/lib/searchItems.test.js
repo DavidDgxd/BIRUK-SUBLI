@@ -423,6 +423,22 @@ describe('searchItems confidence tiers', () => {
     );
   });
 
+  it('embeds only the typed text, ignoring a retired color argument (#228)', async () => {
+    rpc.mockReturnValue(resolvedRpc());
+
+    await searchItems({
+      text: '  umbrella  ',
+      color: 'black',
+      signal: new AbortController().signal,
+    });
+
+    expect(embedQuery).toHaveBeenCalledWith(
+      'umbrella',
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
   it('passes office and receipt-date filters to the RPC', async () => {
     rpc.mockReturnValue(resolvedRpc());
 

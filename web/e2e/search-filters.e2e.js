@@ -287,6 +287,44 @@ test('applies filters set but not applied when Search is pressed (#232)', async 
   expect(rpcCalls.length).toBe(callsBeforeInvalid);
 });
 
+test('drops a retired ?color= from old links and never embeds it (#228)', async ({
+  page,
+}) => {
+  const textQueries = [];
+
+  await page.route('**/embed/query', (route) => {
+    textQueries.push(route.request().postData() ?? '');
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ vector: EMBEDDING }),
+    });
+  });
+  await page.route('**/rest/v1/rpc/match_items_two_tower', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(ITEMS),
+    }),
+  );
+
+  await openRoute(page, '/search?q=umbrella&color=black');
+
+  await expect(page).toHaveURL(/q=umbrella/);
+  await expect(page).not.toHaveURL(/color=/);
+  await expect(page.getByText('2 matches, best first')).toBeVisible();
+  expect(textQueries.length).toBeGreaterThan(0);
+  for (const body of textQueries) expect(body).not.toContain('black');
+
+  // The search bar copies the current params forward; color stays gone.
+  await page
+    .getByRole('searchbox', { name: 'Search held items' })
+    .fill('wallet');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(/q=wallet/);
+  await expect(page).not.toHaveURL(/color=/);
+});
+
 test('keeps the photo when the query is edited from the results page', async ({
   page,
 }) => {
