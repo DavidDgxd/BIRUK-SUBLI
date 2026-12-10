@@ -103,6 +103,11 @@ export default function StaffItems() {
             <>
               <StaffBar />
 
+              {/* US-44: the lost-report queue sits directly under the counter
+                  bar so the lookup and the open reports load above the fold,
+                  ahead of cash reminders and the office's held items. */}
+              <CloseLostReportPanel />
+
               <CashReminders reloadKey={reloadKey} />
 
               {loadError && (
@@ -202,8 +207,6 @@ export default function StaffItems() {
                   </ul>
                 </section>
               )}
-
-              <CloseLostReportPanel />
             </>
           </StaffGate>
         </main>

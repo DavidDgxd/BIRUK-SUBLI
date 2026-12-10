@@ -77,12 +77,82 @@ for (const { path, role } of ROUTES) {
   });
 }
 
+test.describe('a11y /staff/items open lost-report queue', () => {
+  test.use({ signedInAs: 'office' });
+
+  for (const theme of ['light', 'dark']) {
+    test(`${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.route('**/rest/v1/rpc/staff_list_open_lost_reports', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([
+            {
+              id: 'aaaaaaaa-2222-4222-8222-aaaaaaaaaaa1',
+              ref_code: 'LR-0301',
+              description: 'Black folding umbrella with a wooden handle',
+              image_url: `data:image/png;base64,${PNG_1PX.toString('base64')}`,
+              area_route: 'Session Road',
+              date_lost: '2026-11-28',
+              created_at: '2026-11-28T09:00:00Z',
+            },
+            {
+              id: 'aaaaaaaa-2222-4222-8222-aaaaaaaaaaa2',
+              ref_code: 'LR-0302',
+              description: 'Blue backpack with a white logo',
+              image_url: null,
+              area_route: 'Rizal Park',
+              date_lost: '2026-11-29',
+              created_at: '2026-11-29T09:00:00Z',
+            },
+          ]),
+        }),
+      );
+
+      await openRoute(page, '/staff/items');
+      await expect(
+        page.getByRole('heading', { name: 'Open lost reports' }),
+      ).toBeVisible();
+
+      // US-44: the close form only exists after the officer opens a row, so the
+      // audit runs with the reason picker and note field on screen.
+      await page.getByRole('button', { name: 'Close report LR-0301' }).click();
+      await page.getByRole('radio', { name: 'Other' }).check();
+      await expect(page.getByLabel('Note')).toBeVisible();
+
+      await expectNoA11yViolations(page);
+
+      const levels = await page
+        .locator('h1, h2, h3, h4, h5, h6')
+        .evaluateAll((nodes) =>
+          nodes
+            .filter((node) => node.checkVisibility())
+            .map((node) => Number(node.tagName[1])),
+        );
+      expect(levels.filter((level) => level === 1)).toHaveLength(1);
+      levels.forEach((level, index) => {
+        if (index > 0) expect(level).toBeLessThanOrEqual(levels[index - 1] + 1);
+      });
+    });
+  }
+});
+
 test('browse masks Documents / IDs titles and photos', async ({ page }) => {
   await openRoute(page, '/browse');
-  await expect(page.getByRole('heading', { name: 'Documents / IDs' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Juan Dela Cruz ID' })).toHaveCount(0);
-  await expect(page.locator('img[alt="Photo of Juan Dela Cruz ID"]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(
+    page.getByRole('heading', { name: 'Documents / IDs' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Juan Dela Cruz ID' }),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('img[alt="Photo of Juan Dela Cruz ID"]'),
+  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Next' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
 });
 
 test.describe('a11y /staff/intake receipt with lost-report flags', () => {

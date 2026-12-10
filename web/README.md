@@ -147,7 +147,7 @@ shared.
 | `/offices` | Public drop-off office directory (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
-| `/staff/items` | Items currently held by the signed-in office, with their private verification notes (built) |
+| `/staff/items` | Items currently held by the signed-in office, the citywide open lost-report queue, and the reference-code close lookup (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |
@@ -181,6 +181,27 @@ function inserts and returns only that code.
 The photo is used for matching only — it is never uploaded and `image_url` is
 inserted as null. If the photo cannot be embedded within 8 seconds, the report is
 filed on text alone rather than failing.
+
+## Counter review of lost reports (`/staff/items`)
+
+US-44: the counter page opens with a reference-code lookup and the citywide queue
+of still-open lost reports, both above the held-items list. The lookup
+(`staff_lookup_lost_report`) is for a student or visitor who has the reference
+code on their receipt but lost the private close link. The queue
+(`staff_list_open_lost_reports`) lists every open report from every office,
+newest first, and projects only what it renders: reference code, date lost, area,
+description, the optional photo and the date filed. `contact_info` and
+`close_key` are never selected, and `lost_reports` still has no SELECT policy for
+any browser role.
+
+Closing from either path records a reason (`claimed`, `invalid`, `duplicate`, or
+`other` with a short note capped at 280 characters) through
+`staff_close_lost_report(ref_code, reason, note)`. The RPC checks the active
+office session again, updates only a row still `open`, and preserves the original
+audit fields of a report someone else already closed. A closed report drops out
+of `match_lost_reports`, so it stops flagging at intake. The queue has distinct
+loading, empty, error and retry states and is keyboard- and screen-reader-
+operable in both themes.
 
 ## Found-item reports (`/report/found`)
 

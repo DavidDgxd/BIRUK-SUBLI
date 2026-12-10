@@ -41,7 +41,9 @@ test.describe('lost report submission receipt', () => {
     );
 
     await openRoute(page, '/report/lost');
-    await page.getByLabel('What did you lose?').fill('Blue backpack with a logo');
+    await page
+      .getByLabel('What did you lose?')
+      .fill('Blue backpack with a logo');
     await page
       .getByLabel('Where do you think you lost it?')
       .fill('Session Road');
@@ -70,12 +72,12 @@ test.describe('lost report submission receipt', () => {
 
     await page.getByRole('button', { name: 'Copy close link' }).click();
     await expect(page.getByRole('button', { name: 'Copied!' })).toBeVisible();
-    await expect(
-      page.getByText('Private close link copied.'),
-    ).toBeVisible();
+    await expect(page.getByText('Private close link copied.')).toBeVisible();
 
     const clipboard = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clipboard).toContain('/close-report?ref=LR-0100&key=secret-close-key');
+    expect(clipboard).toContain(
+      '/close-report?ref=LR-0100&key=secret-close-key',
+    );
   });
 
   test('offers a single Home action and returns to the landing page', async ({
@@ -87,7 +89,9 @@ test.describe('lost report submission receipt', () => {
 
     await openRoute(page, '/report/lost');
     await page.getByLabel('What did you lose?').fill('Blue backpack');
-    await page.getByLabel('Where do you think you lost it?').fill('Session Road');
+    await page
+      .getByLabel('Where do you think you lost it?')
+      .fill('Session Road');
     await page.locator('form [type=submit]').click();
 
     const actions = page.locator('.receipt-actions');
@@ -118,14 +122,14 @@ test.describe('lost report submission receipt', () => {
 
     await openRoute(page, '/report/lost');
     await page.getByLabel('What did you lose?').fill('Blue backpack');
-    await page.getByLabel('Where do you think you lost it?').fill('Session Road');
+    await page
+      .getByLabel('Where do you think you lost it?')
+      .fill('Session Road');
     await page.locator('form [type=submit]').click();
 
     await page.getByRole('button', { name: 'Copy close link' }).click();
 
-    await expect(
-      page.getByText(/Copy is blocked here.*Ctrl\+C/),
-    ).toBeVisible();
+    await expect(page.getByText(/Copy is blocked here.*Ctrl\+C/)).toBeVisible();
     const closeLink = page.getByLabel('Private close link');
     await expect(closeLink).toBeFocused();
     const [start, end, length] = await closeLink.evaluate((input) => [
@@ -291,13 +295,11 @@ test.describe('staff counter lookup', () => {
     created_at: '2026-11-10T08:00:00Z',
   };
 
-  test('looks up a ref code and closes only after confirmation', async ({
+  test('looks up a ref code and closes only after choosing a reason', async ({
     page,
   }) => {
-    const lookups = await mockRpc(
-      page,
-      'staff_lookup_lost_report',
-      () => ok([foundReport]),
+    const lookups = await mockRpc(page, 'staff_lookup_lost_report', () =>
+      ok([foundReport]),
     );
     const closes = await mockRpc(page, 'staff_close_lost_report', () =>
       ok([
@@ -311,10 +313,12 @@ test.describe('staff counter lookup', () => {
 
     await openRoute(page, '/staff/items');
     await expect(
-      page.getByRole('heading', { name: 'Close Lost Report (Counter Lookup)' }),
+      page.getByRole('heading', {
+        name: 'Find a lost report by reference code',
+      }),
     ).toBeVisible();
 
-    await page.getByLabel('Citizen reference code').fill('lr-0100');
+    await page.getByLabel('Student or visitor reference code').fill('lr-0100');
     await page.getByRole('button', { name: 'Look Up' }).click();
 
     await expect(page.getByText('Blue backpack with a logo')).toBeVisible();
@@ -332,14 +336,20 @@ test.describe('staff counter lookup', () => {
 
     await page.getByRole('button', { name: 'Close Report' }).click();
     await expect(
-      page.getByText('Close this report for the citizen?'),
+      panel.getByText('Close this report for the student or visitor?'),
     ).toBeVisible();
+
+    // A reason is required before the close is sent.
+    expect(closes).toHaveLength(0);
+    await panel.getByRole('radio', { name: 'Invalid or spam' }).check();
     await page.getByRole('button', { name: 'Yes, close report' }).click();
 
     await expect(
-      page.getByText(/Report closed\. Offices will no longer match/i),
+      panel.getByText(/Report closed\. Offices will no longer match/i),
     ).toBeVisible();
-    expect(closes).toEqual([{ p_ref_code: 'LR-0100' }]);
+    expect(closes).toEqual([
+      { p_ref_code: 'LR-0100', p_reason: 'invalid', p_note: null },
+    ]);
   });
 
   test('leaves a report that is not open untouched', async ({ page }) => {
@@ -351,7 +361,7 @@ test.describe('staff counter lookup', () => {
     );
 
     await openRoute(page, '/staff/items');
-    await page.getByLabel('Citizen reference code').fill('LR-0100');
+    await page.getByLabel('Student or visitor reference code').fill('LR-0100');
     await page.getByRole('button', { name: 'Look Up' }).click();
 
     await expect(
@@ -370,7 +380,7 @@ test.describe('staff counter lookup', () => {
     );
 
     await openRoute(page, '/staff/items');
-    await page.getByLabel('Citizen reference code').fill('LR-9999');
+    await page.getByLabel('Student or visitor reference code').fill('LR-9999');
     await page.getByRole('button', { name: 'Look Up' }).click();
 
     await expect(
@@ -380,5 +390,155 @@ test.describe('staff counter lookup', () => {
       page.getByRole('button', { name: 'Close Report' }),
     ).toHaveCount(0);
     expect(lookups).toEqual([{ p_ref_code: 'LR-9999' }]);
+  });
+});
+
+test.describe('open lost-report queue', () => {
+  test.use({ signedInAs: 'office' });
+
+  const queue = [
+    {
+      id: 'report-2',
+      ref_code: 'LR-0103',
+      description: 'Black wallet with a student ID',
+      image_url: null,
+      area_route: 'Rizal Park',
+      date_lost: '2026-11-12',
+      created_at: '2026-11-12T09:30:00Z',
+      // Never rendered: the mapping narrows a stale over-sharing response.
+      contact_info: '0917 000 0001',
+      close_key: 'secret-close-key',
+    },
+    {
+      id: 'report-1',
+      ref_code: 'LR-0100',
+      description: 'Blue backpack with a logo',
+      image_url: 'https://example.test/backpack.webp',
+      area_route: 'Session Road',
+      date_lost: '2026-11-10',
+      created_at: '2026-11-10T08:00:00Z',
+    },
+  ];
+
+  test('lists every open report newest first without contact details', async ({
+    page,
+  }) => {
+    await mockRpc(page, 'staff_list_open_lost_reports', () => ok(queue));
+
+    await openRoute(page, '/staff/items');
+
+    await expect(
+      page.getByRole('heading', { name: 'Open lost reports' }),
+    ).toBeVisible();
+    await expect(page.getByText('2 open reports')).toBeVisible();
+
+    const rows = page.locator('.lost-report');
+    await expect(rows).toHaveCount(2);
+    // Newest first.
+    await expect(page.locator('.lost-report__ref')).toHaveText([
+      /LR-0103$/,
+      /LR-0100$/,
+    ]);
+
+    const newest = rows.first();
+    await expect(
+      newest.getByText('Black wallet with a student ID'),
+    ).toBeVisible();
+    await expect(newest.getByText('Rizal Park')).toBeVisible();
+    await expect(newest.getByText('12 Nov 2026')).toHaveCount(2);
+
+    const withPhoto = rows.nth(1);
+    await expect(withPhoto.locator('.lost-report__photo')).toHaveAttribute(
+      'src',
+      'https://example.test/backpack.webp',
+    );
+
+    const queueRegion = page.locator('.lost-reports');
+    await expect(queueRegion.getByText('0917 000 0001')).toHaveCount(0);
+    expect(await queueRegion.innerText()).not.toMatch(
+      /close_key|contact_info/i,
+    );
+  });
+
+  test('closes a report from the queue with its reason', async ({ page }) => {
+    await mockRpc(page, 'staff_list_open_lost_reports', () => ok(queue));
+    const closes = await mockRpc(page, 'staff_close_lost_report', () =>
+      ok([
+        {
+          ref_code: 'LR-0100',
+          status: 'closed',
+          closed_at: '2026-11-15T08:00:00Z',
+        },
+      ]),
+    );
+
+    await openRoute(page, '/staff/items');
+    await page.getByRole('button', { name: 'Close report LR-0100' }).click();
+
+    const form = page.locator('.lost-report__close');
+    await form.getByRole('radio', { name: 'Duplicate report' }).check();
+    expect(closes).toHaveLength(0);
+    await form.getByRole('button', { name: 'Close report' }).click();
+
+    await expect(
+      page.getByText('Report LR-0100 closed as duplicate report.'),
+    ).toBeVisible();
+    await expect(page.locator('.lost-report')).toHaveCount(1);
+    await expect(
+      page.getByRole('button', { name: 'Close report LR-0100' }),
+    ).toHaveCount(0);
+    expect(closes).toEqual([
+      { p_ref_code: 'LR-0100', p_reason: 'duplicate', p_note: null },
+    ]);
+  });
+
+  test('requires a note when the reason is other', async ({ page }) => {
+    await mockRpc(page, 'staff_list_open_lost_reports', () => ok([queue[1]]));
+    const closes = await mockRpc(page, 'staff_close_lost_report', () =>
+      ok([
+        {
+          ref_code: 'LR-0100',
+          status: 'closed',
+          closed_at: '2026-11-15T08:00:00Z',
+        },
+      ]),
+    );
+
+    await openRoute(page, '/staff/items');
+    await page.getByRole('button', { name: 'Close report LR-0100' }).click();
+
+    const form = page.locator('.lost-report__close');
+    await form.getByRole('radio', { name: 'Other' }).check();
+    await form.getByRole('button', { name: 'Close report' }).click();
+
+    await expect(
+      form.getByText('Add a short note for the other reason.'),
+    ).toBeVisible();
+    expect(closes).toHaveLength(0);
+
+    await form.getByLabel('Note').fill('Reported twice for the same bag');
+    await form.getByRole('button', { name: 'Close report' }).click();
+
+    await expect(page.locator('.lost-report')).toHaveCount(0);
+    expect(closes).toEqual([
+      {
+        p_ref_code: 'LR-0100',
+        p_reason: 'other',
+        p_note: 'Reported twice for the same bag',
+      },
+    ]);
+  });
+
+  test('shows a retry state when the queue cannot load', async ({ page }) => {
+    await mockRpc(page, 'staff_list_open_lost_reports', () =>
+      failure('42501', 'permission denied', 403),
+    );
+
+    await openRoute(page, '/staff/items');
+
+    await expect(
+      page.getByRole('heading', { name: 'Could not load open lost reports' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 });

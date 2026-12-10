@@ -214,7 +214,9 @@ export async function submitLostReport({
  * 'not-found' | 'network'.
  */
 export async function closeLostReport({ refCode, closeKey, signal }) {
-  const normalizedRef = String(refCode ?? '').trim().toUpperCase();
+  const normalizedRef = String(refCode ?? '')
+    .trim()
+    .toUpperCase();
   const normalizedKey = String(closeKey ?? '').trim();
 
   if (!normalizedRef || !normalizedKey) {
@@ -253,7 +255,9 @@ export async function closeLostReport({ refCode, closeKey, signal }) {
  * null when no report matches.
  */
 export async function staffLookupLostReport({ refCode, signal }) {
-  const normalizedRef = String(refCode ?? '').trim().toUpperCase();
+  const normalizedRef = String(refCode ?? '')
+    .trim()
+    .toUpperCase();
   if (!normalizedRef) return null;
 
   let query = supabase.rpc('staff_lookup_lost_report', {
@@ -281,23 +285,106 @@ export async function staffLookupLostReport({ refCode, signal }) {
   };
 }
 
+/** One queue row, narrowed to the fields the panel renders (US-44). */
+function mapOpenLostReport(row) {
+  return {
+    id: row.id,
+    refCode: row.ref_code,
+    description: row.description,
+    imageUrl: row.image_url ?? null,
+    areaRoute: row.area_route,
+    dateLost: row.date_lost,
+    filedAt: row.created_at ?? null,
+  };
+}
+
+/**
+ * The citywide queue of still-open lost reports (US-44). Every active office
+ * sees the same list, so a report filed near one counter can be closed at
+ * another. The RPC projects no contact details and no close key; the mapping
+ * narrows a stale over-sharing response to the rendered fields anyway.
+ *
+ * Resolves to an array of
+ * { id, refCode, description, imageUrl, areaRoute, dateLost, filedAt }.
+ */
+export async function fetchOpenLostReports({ signal } = {}) {
+  let query = supabase.rpc('staff_list_open_lost_reports');
+  if (signal) query = query.abortSignal(signal);
+
+  const { data, error } = await runRpc(query);
+  if (error) {
+    throw new LostReportError(
+      'db',
+      'We could not load open lost reports right now.',
+    );
+  }
+
+  return (Array.isArray(data) ? data : []).map(mapOpenLostReport);
+}
+
+/**
+ * The reasons a counter may record when closing an open report (US-44), in the
+ * order the panel shows them.
+ */
+export const LOST_REPORT_CLOSE_REASONS = [
+  { id: 'claimed', label: 'Owner claimed it' },
+  { id: 'invalid', label: 'Invalid or spam' },
+  { id: 'duplicate', label: 'Duplicate report' },
+  { id: 'other', label: 'Other' },
+];
+
+/** Mirrors the close_note column check in the US-44 migration. */
+export const CLOSE_NOTE_MAX_LENGTH = 280;
+
+const CLOSE_REASON_IDS = LOST_REPORT_CLOSE_REASONS.map((reason) => reason.id);
+
 /**
  * Staff counter close (AC 4). The office session is checked again inside the
  * RPC; the UI gate is not the boundary.
  *
+ * Every staff closure records why the report was closed (US-44): `claimed`,
+ * `invalid`, `duplicate`, or `other` with a short note. The reason is required
+ * and the note is capped at the same 280 characters the column enforces.
+ *
  * Resolves to { refCode, status, closedAt }.
  */
-export async function staffCloseLostReport({ refCode, signal }) {
-  const normalizedRef = String(refCode ?? '').trim().toUpperCase();
+export async function staffCloseLostReport({ refCode, reason, note, signal }) {
+  const normalizedRef = String(refCode ?? '')
+    .trim()
+    .toUpperCase();
   if (!normalizedRef) {
     throw new LostReportError(
       'validation',
-      'Enter the citizen’s reference code.',
+      'Enter the student or visitor’s reference code.',
+    );
+  }
+
+  const normalizedReason = String(reason ?? '').trim();
+  if (!CLOSE_REASON_IDS.includes(normalizedReason)) {
+    throw new LostReportError(
+      'validation',
+      'Choose why the report is closing.',
+    );
+  }
+
+  const normalizedNote = String(note ?? '').trim();
+  if (normalizedReason === 'other' && !normalizedNote) {
+    throw new LostReportError(
+      'validation',
+      'Add a short note for the other reason.',
+    );
+  }
+  if (normalizedNote.length > CLOSE_NOTE_MAX_LENGTH) {
+    throw new LostReportError(
+      'validation',
+      `Keep the note under ${CLOSE_NOTE_MAX_LENGTH} characters.`,
     );
   }
 
   let query = supabase.rpc('staff_close_lost_report', {
     p_ref_code: normalizedRef,
+    p_reason: normalizedReason,
+    p_note: normalizedNote || null,
   });
   if (signal) query = query.abortSignal(signal);
 
