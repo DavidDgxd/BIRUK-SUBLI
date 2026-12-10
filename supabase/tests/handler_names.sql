@@ -46,7 +46,7 @@ create table public.items (
     pending_payout_cancelled_by text references public.offices(id),
     pending_payout_cancel_reason text,
     one_tenth_reward_amount numeric(10, 2), one_tenth_reward_receipt_no text,
-    reward_date date
+    reward_date date, created_at timestamptz default now()
 );
 create table public.found_reports (
     id uuid primary key, status text not null default 'pending'
