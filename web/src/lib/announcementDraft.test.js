@@ -275,6 +275,88 @@ describe('Cash and Documents / IDs announcements (#106)', () => {
     expect(general).toContain('<img');
     expect(general).toContain('Copy photo');
   });
+
+  it('builds immediately from staff input when the caption was dismissed (#230)', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { default: AnnouncementDraft } = await import('../components/AnnouncementDraft.jsx');
+    const html = renderToStaticMarkup(createElement(AnnouncementDraft, {
+      item: {
+        ...ITEM,
+        aiCaption: null,
+        aiCaptionTl: null,
+        captionOutcome: 'dismissed',
+        photoFile: new Blob(['photo'], { type: 'image/png' }),
+        photoUrl: 'https://example.test/wallet.jpg',
+      },
+    }));
+
+    // No loading phase (which would end in a fresh caption request): the
+    // ready draft heads with the staff-typed title and no caption text.
+    expect(html).not.toContain('Drafting the announcement');
+    expect(html).toContain('Brown leather wallet');
+    expect(html).not.toContain('sitting on a wooden table');
+    expect(html).not.toContain('could not read the photo');
+  });
+
+  it('warns and builds from staff input when the caption was unavailable (#230)', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { default: AnnouncementDraft } = await import('../components/AnnouncementDraft.jsx');
+    const html = renderToStaticMarkup(createElement(AnnouncementDraft, {
+      item: {
+        ...ITEM,
+        aiCaption: null,
+        aiCaptionTl: null,
+        captionOutcome: 'unavailable',
+        photoFile: new Blob(['photo'], { type: 'image/png' }),
+        photoUrl: 'https://example.test/wallet.jpg',
+      },
+    }));
+
+    expect(html).not.toContain('Drafting the announcement');
+    expect(html).toContain('We could not read the photo');
+    expect(html).toContain('Brown leather wallet');
+  });
+
+  it('notes a still-pending caption without the failure warning (#252 review)', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { default: AnnouncementDraft } = await import('../components/AnnouncementDraft.jsx');
+    const html = renderToStaticMarkup(createElement(AnnouncementDraft, {
+      item: {
+        ...ITEM,
+        aiCaption: null,
+        aiCaptionTl: null,
+        captionOutcome: 'pending',
+        photoFile: new Blob(['photo'], { type: 'image/png' }),
+        photoUrl: 'https://example.test/wallet.jpg',
+      },
+    }));
+
+    expect(html).not.toContain('Drafting the announcement');
+    expect(html).toContain('still being read');
+    expect(html).not.toContain('could not read the photo');
+    expect(html).toContain('Brown leather wallet');
+  });
+
+  it('reuses an accepted caption without a Filipino one, no loading (#230)', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { default: AnnouncementDraft } = await import('../components/AnnouncementDraft.jsx');
+    const html = renderToStaticMarkup(createElement(AnnouncementDraft, {
+      item: {
+        ...ITEM,
+        aiCaptionTl: null,
+        captionOutcome: 'accepted',
+        photoFile: new Blob(['photo'], { type: 'image/png' }),
+        photoUrl: 'https://example.test/wallet.jpg',
+      },
+    }));
+
+    expect(html).not.toContain('Drafting the announcement');
+    expect(html).toContain('sitting on a wooden table');
+  });
 });
 
 describe('Perishable / Food announcements (#198)', () => {
