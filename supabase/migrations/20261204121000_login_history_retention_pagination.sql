@@ -10,8 +10,7 @@
 --     returns total_count so the page indicator is exact without a second call.
 --
 -- The admin guard, SECURITY DEFINER, fixed search path, filters and grants are
--- unchanged. The office filter stays in place on purpose: removing it belongs
--- to #191, which makes the Security Office the only office.
+-- unchanged. The office filter stays because the system remains multi-office.
 
 -- ----------------------------------------------------------------------------
 -- Read path: one page plus the total matching count.

@@ -409,8 +409,7 @@ trigger on `login_history` deletes expired rows on the next write; the admin's
 **Prune expired rows** button runs the same window by hand and records it in
 `login_history_prune_audit`. There is no retention picker, and
 `admin_prune_login_history` takes no window, so a longer retention cannot be
-configured. The office filter stays until #191 makes the Security Office the
-only office.
+configured. The office filter stays because the system remains multi-office.
 
 ## Credential reset (`/admin/offices`)
 
