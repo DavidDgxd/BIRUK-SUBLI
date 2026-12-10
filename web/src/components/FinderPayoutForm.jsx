@@ -97,13 +97,11 @@ export default function FinderPayoutForm({
       return;
     }
     const cleanPaidOutBy = paidOutByName.trim();
-    const handlerError = validateHandlerName(cleanPaidOutBy);
+    const handlerError = validateHandlerName(cleanPaidOutBy, {
+      emptyMessage: 'Enter your name as the staff paying out this reward.',
+    });
     if (handlerError) {
-      setPaidOutByError(
-        handlerError === 'Enter your name.'
-          ? 'Enter your name as the staff paying out this reward.'
-          : handlerError,
-      );
+      setPaidOutByError(handlerError);
       paidOutByRef.current?.focus();
       return;
     }

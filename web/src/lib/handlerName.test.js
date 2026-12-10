@@ -7,6 +7,19 @@ describe('validateHandlerName (US-43)', () => {
     expect(validateHandlerName('  Maria Clara  ')).toBe('');
   });
 
+  it('uses a caller-provided empty message', () => {
+    expect(
+      validateHandlerName('', {
+        emptyMessage: 'Enter your name as the staff releasing this item.',
+      }),
+    ).toBe('Enter your name as the staff releasing this item.');
+    expect(
+      validateHandlerName('Juan Dela Cruz', {
+        emptyMessage: 'Enter your name as the staff releasing this item.',
+      }),
+    ).toBe('');
+  });
+
   it('rejects empty and whitespace-only names', () => {
     expect(validateHandlerName('')).toBe('Enter your name.');
     expect(validateHandlerName('   ')).toBe('Enter your name.');

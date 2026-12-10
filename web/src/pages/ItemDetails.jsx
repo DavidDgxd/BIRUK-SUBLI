@@ -440,13 +440,11 @@ export default function ItemDetails() {
       return;
     }
     const cleanReleasedBy = releasedByName.trim();
-    const handlerError = validateHandlerName(cleanReleasedBy);
+    const handlerError = validateHandlerName(cleanReleasedBy, {
+      emptyMessage: 'Enter your name as the staff releasing this item.',
+    });
     if (handlerError) {
-      setReleasedByError(
-        handlerError === 'Enter your name.'
-          ? 'Enter your name as the staff releasing this item.'
-          : handlerError,
-      );
+      setReleasedByError(handlerError);
       releasedByRef.current?.focus();
       return;
     }

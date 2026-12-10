@@ -19,10 +19,14 @@ export function handlerNameLength(value) {
   return [...String(value ?? '').trim()].length;
 }
 
-/** Inline error for a handler name, or '' when it can be recorded. */
-export function validateHandlerName(value) {
+/**
+ * Inline error for a handler name, or '' when it can be recorded.
+ * `emptyMessage` lets a form name whose name it is (e.g. "as the staff
+ * releasing this item") without comparing against the default copy.
+ */
+export function validateHandlerName(value, { emptyMessage } = {}) {
   const clean = String(value ?? '').trim();
-  if (!clean) return 'Enter your name.';
+  if (!clean) return emptyMessage ?? 'Enter your name.';
   if (handlerNameLength(clean) > HANDLER_NAME_MAX_LENGTH) {
     return `Your name must be ${HANDLER_NAME_MAX_LENGTH} characters or fewer.`;
   }

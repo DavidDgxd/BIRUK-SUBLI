@@ -271,8 +271,9 @@ rule applies at the other counter steps — **Released by** in
 `release_item_at_counter` (`released_by_name`) and **Paid out by** in
 `release_cash_reward_to_finder` (`finder_payout_by_name`) — and
 `get_item_custody_record` returns all three names to the holding office only,
-and `get_item_public` returns `received_by_name` on the item page to
-signed-in staff alone (anon callers get null). The search/browse read paths
+and `get_item_public` returns `received_by_name` on the item page only to
+staff of the holding office (or the central admin); other offices and anon
+callers get null. The search/browse read paths
 never select them, and items recorded before US-43 have null names, shown
 as "Not recorded". The migration and the web change ship together: the old
 web does not send handler names, so the new RPCs reject its submissions,

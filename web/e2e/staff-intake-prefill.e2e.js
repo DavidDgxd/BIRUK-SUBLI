@@ -201,6 +201,7 @@ test.describe('staff intake prefill (US-10)', () => {
     // contact must not block (or be sent with) this intake.
     await page.getByLabel('Category').selectOption('General');
     await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+    await page.getByLabel('Received by').fill('Rosa Reyes');
     await page.getByRole('button', { name: 'Take into custody' }).click();
 
     await expect(page.getByText('BS-0116')).toBeVisible();
