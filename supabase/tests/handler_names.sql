@@ -24,7 +24,7 @@ $$;
 
 create table public.offices (
     id text primary key, name text not null, status text not null default 'active',
-    auth_user_id uuid
+    auth_user_id uuid, counter_hours text, address text
 );
 create sequence items_ref_seq start 100;
 create table public.items (
@@ -54,7 +54,7 @@ create table public.found_reports (
 
 \ir ../migrations/20261210160000_us43_handler_names.sql
 
-insert into public.offices values
+insert into public.offices (id, name, status, auth_user_id) values
     ('UB_SECURITY', 'University of Baguio Security Office', 'active', '00000000-0000-0000-0000-00000000000a'),
     ('UB_LIBRARY', 'University of Baguio Library', 'active', '00000000-0000-0000-0000-00000000000b');
 
