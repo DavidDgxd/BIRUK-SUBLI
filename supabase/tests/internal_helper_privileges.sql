@@ -61,6 +61,8 @@ create or replace function public.search_tokens(q text) returns text[]
 language sql as $$ select '{}'::text[] $$;
 create or replace function public.is_valid_contact(p_contact text) returns boolean
 language sql as $$ select true $$;
+create or replace function public.prune_login_history_retention()
+returns trigger language plpgsql as $$ begin return null; end $$;
 
 -- Stand-ins for client-callable RPCs that must keep their grants.
 create or replace function public.match_items(
@@ -88,6 +90,9 @@ grant execute on function public.get_item_public(uuid)
 revoke all on function public.is_valid_contact(text)
     from public, anon, authenticated, service_role;
 
+revoke all on function public.prune_login_history_retention()
+    from public, anon, authenticated, service_role;
+
 do $$
 declare
     v_helper text;
@@ -105,7 +110,8 @@ declare
         'public.mask_public_similarity(float, text, boolean)',
         'public.mask_public_image_similarity(float, text, boolean)',
         'public.search_tokens(text)',
-        'public.is_valid_contact(text)'
+        'public.is_valid_contact(text)',
+        'public.prune_login_history_retention()'
     ];
 begin
     foreach v_helper in array v_helpers loop
