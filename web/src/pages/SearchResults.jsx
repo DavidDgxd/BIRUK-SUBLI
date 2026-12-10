@@ -161,6 +161,7 @@ export default function SearchResults({ browse = false }) {
   // Clear, Back or shared link resets the draft to what is actually applied.
   const [filterDraft, setFilterDraft] = useState({ office, dateFrom, dateTo });
   const [filterError, setFilterError] = useState('');
+  const [filterFocusToken, setFilterFocusToken] = useState(0);
   useEffect(() => {
     setFilterDraft({ office, dateFrom, dateTo });
     setFilterError('');
@@ -188,7 +189,10 @@ export default function SearchResults({ browse = false }) {
   // Pressing Search must not drop filters that are on screen but were never
   // applied (#232), so the search bar applies the draft along with the text.
   function includePendingFilters(nextParams) {
-    if (!checkFilterDraft()) return false;
+    if (!checkFilterDraft()) {
+      setFilterFocusToken((token) => token + 1);
+      return false;
+    }
     writeFilters(nextParams, filterDraft);
     return true;
   }
@@ -363,6 +367,7 @@ export default function SearchResults({ browse = false }) {
               onDraftChange={changeFilterDraft}
               onApply={submitFilters}
               onClear={clearFilters}
+              focusToken={filterFocusToken}
             />
           )}
 

@@ -223,6 +223,8 @@ test('applies filters set but not applied when Search is pressed (#232)', async 
     rpcCalls.push(body);
     const filtered = ITEMS.filter(
       (item) =>
+        (!body.filter_office ||
+          item.holding_office_id === body.filter_office) &&
         (!body.date_from || item.created_at.slice(0, 10) >= body.date_from) &&
         (!body.date_to || item.created_at.slice(0, 10) <= body.date_to),
     );
@@ -236,7 +238,15 @@ test('applies filters set but not applied when Search is pressed (#232)', async 
   await openRoute(page, '/search?q=umbrella');
   await expect(page.getByText('2 matches, best first')).toBeVisible();
 
-  // A range that excludes every item, then Search instead of Apply filters.
+  // An office picked but not applied, then Search instead of Apply filters.
+  await page.getByLabel('Holding office').selectOption('UB_SECURITY');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+
+  await expect(page).toHaveURL(/office=UB_SECURITY/);
+  await expect(page.getByText('1 match, best first')).toBeVisible();
+  expect(rpcCalls.at(-1)).toMatchObject({ filter_office: 'UB_SECURITY' });
+
+  // A range that excludes every item, again with Search.
   await page.getByLabel('Received on or after').fill('2023-01-01');
   await page.getByLabel('Received on or before').fill('2023-01-04');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -245,6 +255,21 @@ test('applies filters set but not applied when Search is pressed (#232)', async 
   await expect(page).toHaveURL(/to=2023-01-04/);
   await expect(page.getByText('No items in that range')).toBeVisible();
   expect(rpcCalls.at(-1)).toMatchObject({
+    filter_office: 'UB_SECURITY',
+    date_from: '2023-01-01',
+    date_to: '2023-01-04',
+  });
+
+  // The applied filters survive a refresh.
+  const callsBeforeReload = rpcCalls.length;
+  await page.reload();
+  await expect(page.getByText('No items in that range')).toBeVisible();
+  await expect(page.getByLabel('Holding office')).toHaveValue('UB_SECURITY');
+  await expect(page.getByLabel('Received on or after')).toHaveValue('2023-01-01');
+  await expect(page.getByLabel('Received on or before')).toHaveValue('2023-01-04');
+  await expect.poll(() => rpcCalls.length).toBeGreaterThan(callsBeforeReload);
+  expect(rpcCalls.at(-1)).toMatchObject({
+    filter_office: 'UB_SECURITY',
     date_from: '2023-01-01',
     date_to: '2023-01-04',
   });
@@ -256,6 +281,8 @@ test('applies filters set but not applied when Search is pressed (#232)', async 
   await expect(
     page.getByText('The start date must be on or before the end date.'),
   ).toBeVisible();
+  // Focus moves to the date field so the error is reached, not only announced.
+  await expect(page.getByLabel('Received on or after')).toBeFocused();
   await expect(page).toHaveURL(/from=2023-01-01/);
   expect(rpcCalls.length).toBe(callsBeforeInvalid);
 });

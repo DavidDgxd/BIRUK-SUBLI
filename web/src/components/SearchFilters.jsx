@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import Icon from './Icon.jsx';
 
 /*
@@ -19,6 +19,7 @@ export default function SearchFilters({
   onDraftChange,
   onApply,
   onClear,
+  focusToken = 0,
 }) {
   const titleId = useId();
   const officeId = useId();
@@ -26,6 +27,13 @@ export default function SearchFilters({
   const toId = useId();
   const hintId = useId();
   const errorId = useId();
+  const fromRef = useRef(null);
+
+  // The search bar asks for the date field when it blocks a search on an
+  // impossible range, so the error is reached, not only announced.
+  useEffect(() => {
+    if (focusToken > 0) fromRef.current?.focus();
+  }, [focusToken]);
 
   const hasApplied = Boolean(office || dateFrom || dateTo);
   const describedBy = error ? `${hintId} ${errorId}` : hintId;
@@ -76,6 +84,7 @@ export default function SearchFilters({
           </label>
           <input
             id={fromId}
+            ref={fromRef}
             className="field__control"
             type="date"
             value={draft.dateFrom}
