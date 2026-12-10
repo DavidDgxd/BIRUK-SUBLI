@@ -9,6 +9,10 @@ import {
 } from './aiService.js';
 import { combineEmbeddings } from './searchItems.js';
 import { isCashCategory, normalizeCategory } from './categories.js';
+import {
+  CONTACT_FORMAT_MESSAGE,
+  isValidContact,
+} from './contactFormat.js';
 import { uploadItemImage } from './storage.js';
 
 /*
@@ -66,6 +70,9 @@ export function validateCashFinderDetails({
   }
   if (!String(finderContact ?? '').trim()) {
     errors.finderContact = CASH_FINDER_MESSAGES.finderContact;
+  } else if (!isValidContact(finderContact)) {
+    // Also covers a contact pre-filled from a public report (#231).
+    errors.finderContact = CONTACT_FORMAT_MESSAGE;
   }
   return errors;
 }
@@ -179,7 +186,11 @@ export async function submitStaffCustody({
     p_date_received: dateReceived,
     p_cash_amount: isCash ? cleanAmount : null,
     p_finder_name: isCash ? finderName?.trim() || null : null,
-    p_finder_contact: finderContact?.trim() || null,
+    // Only sent for cash, like p_finder_name above: a non-cash intake copied
+    // from a pre-migration found report may carry a badly formatted contact
+    // staff cannot see or fix in this form, and the RPC guard would reject
+    // the whole intake (#253 review).
+    p_finder_contact: isCash ? finderContact?.trim() || null : null,
     p_found_report_id: foundReportId || null,
     p_ai_caption: cleanCaption,
   });

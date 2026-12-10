@@ -56,6 +56,17 @@ test('cash intake requires finder details and shows the six-month reward date', 
   expect(submits).toHaveLength(0);
 
   await finderName.fill('Juan dela Cruz');
+
+  // A contact nobody can reach is rejected inline and nothing is submitted (#231).
+  await finderContact.fill('hello world');
+  await page.getByRole('button', { name: 'Take into custody' }).click();
+  await expect(
+    page.getByText('Enter a valid email address or mobile number'),
+  ).toBeVisible();
+  await expect(finderContact).toHaveAttribute('aria-invalid', 'true');
+  await expect(finderContact).toBeFocused();
+  expect(submits).toHaveLength(0);
+
   await finderContact.fill('0917 555 1234');
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
