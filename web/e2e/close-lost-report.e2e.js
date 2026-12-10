@@ -34,7 +34,9 @@ test.describe('lost report submission receipt', () => {
     );
 
     await openRoute(page, '/report/lost');
-    await page.getByLabel('What did you lose?').fill('Blue backpack with a logo');
+    await page
+      .getByLabel('What did you lose?')
+      .fill('Blue backpack with a logo');
     await page
       .getByLabel('Where do you think you lost it?')
       .fill('Session Road');
@@ -56,9 +58,9 @@ test.describe('lost report submission receipt', () => {
 
     // Issue #193: no private close link, copy button, warning or key value.
     await expect(page.getByLabel('Private close link')).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: /close link/i }),
-    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /close link/i })).toHaveCount(
+      0,
+    );
     await expect(page.getByText(/shown only once/i)).toHaveCount(0);
     const body = await page.locator('.receipt-panel').innerText();
     expect(body).not.toContain('/close-report');
@@ -81,11 +83,15 @@ test.describe('lost report submission receipt', () => {
   test('offers a single Home action and returns to the landing page', async ({
     page,
   }) => {
-    await mockRpc(page, 'submit_lost_report', () => ok([{ ref_code: 'LR-0100' }]));
+    await mockRpc(page, 'submit_lost_report', () =>
+      ok([{ ref_code: 'LR-0100' }]),
+    );
 
     await openRoute(page, '/report/lost');
     await page.getByLabel('What did you lose?').fill('Blue backpack');
-    await page.getByLabel('Where do you think you lost it?').fill('Session Road');
+    await page
+      .getByLabel('Where do you think you lost it?')
+      .fill('Session Road');
     await page.locator('form [type=submit]').click();
 
     const actions = page.locator('.receipt-actions');
@@ -106,14 +112,17 @@ test.describe('public self-close page is retired', () => {
     page,
   }) => {
     const closeCalls = [];
-    await page.route('**/rest/v1/rpc/close_lost_report_by_key', async (route) => {
-      closeCalls.push(route.request().postDataJSON());
-      await route.fulfill({
-        status: 404,
-        contentType: 'application/json',
-        body: JSON.stringify({ code: 'PGRST202', message: 'Not found' }),
-      });
-    });
+    await page.route(
+      '**/rest/v1/rpc/close_lost_report_by_key',
+      async (route) => {
+        closeCalls.push(route.request().postDataJSON());
+        await route.fulfill({
+          status: 404,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'PGRST202', message: 'Not found' }),
+        });
+      },
+    );
 
     await openRoute(page, '/close-report?ref=LR-0100&key=secret-close-key');
 
@@ -154,10 +163,8 @@ test.describe('staff counter lookup', () => {
   test('looks up a ref code and closes only after confirmation', async ({
     page,
   }) => {
-    const lookups = await mockRpc(
-      page,
-      'staff_lookup_lost_report',
-      () => ok([foundReport]),
+    const lookups = await mockRpc(page, 'staff_lookup_lost_report', () =>
+      ok([foundReport]),
     );
     const closes = await mockRpc(page, 'staff_close_lost_report', () =>
       ok([
@@ -202,7 +209,7 @@ test.describe('staff counter lookup', () => {
 
     await expect(
       page.getByText(/Report closed\. Offices will no longer match/i),
-    ).toBeVisible();
+    ).toBeFocused();
     expect(closes).toEqual([
       { p_ref_code: 'LR-0100', p_reason: 'invalid', p_note: null },
     ]);

@@ -29,7 +29,11 @@ function formatDate(value) {
  * Lookup returns no contact details, and the closure always needs an explicit
  * confirmation click.
  */
-export default function CloseLostReportPanel({ prefill = null }) {
+export default function CloseLostReportPanel({
+  prefill = null,
+  closedRefs = [],
+  onClosed,
+}) {
   const [refCode, setRefCode] = useState('');
   const [report, setReport] = useState(null);
   const [status, setStatus] = useState('idle'); // idle | looking | found | not-found | error
@@ -41,6 +45,8 @@ export default function CloseLostReportPanel({ prefill = null }) {
   const sectionRef = useRef(null);
   const inputRef = useRef(null);
   const firstReasonRef = useRef(null);
+  const closedNoticeRef = useRef(null);
+  const closedByThisPanelRef = useRef(false);
   const headingId = useId();
   const refId = useId();
   const errorId = useId();
@@ -139,6 +145,8 @@ export default function CloseLostReportPanel({ prefill = null }) {
       setReason('');
       setNote('');
       setStatus('found');
+      closedByThisPanelRef.current = true;
+      onClosed?.(closed.refCode);
     } catch (closeError) {
       if (import.meta.env.DEV)
         console.error('[CloseLostReportPanel]', closeError);
@@ -150,8 +158,23 @@ export default function CloseLostReportPanel({ prefill = null }) {
   }
 
   const looking = status === 'looking';
-  const closed = report?.status === 'closed';
+  // A close from the queue reaches this panel through closedRefs, so a report
+  // still held in the panel does not keep reading as open after another counter
+  // closed it.
+  const closed =
+    report?.status === 'closed' ||
+    Boolean(report && closedRefs.includes(report.refCode));
+  const displayStatus = closed ? 'closed' : report?.status;
+  const reportOpen = report?.status === 'open' && !closed;
   const dateLost = formatDate(report?.dateLost);
+
+  // Closing unmounts the confirm form, so the status message takes focus
+  // rather than letting it fall to the body. Only when this panel closed it.
+  useEffect(() => {
+    if (!closed || !closedByThisPanelRef.current) return;
+    closedByThisPanelRef.current = false;
+    closedNoticeRef.current?.focus();
+  }, [closed]);
 
   return (
     <section
@@ -246,12 +269,12 @@ export default function CloseLostReportPanel({ prefill = null }) {
               <div className="receipt-details__row">
                 <dt>Status</dt>
                 <dd>
-                  <span className="counter-close__status">{report.status}</span>
+                  <span className="counter-close__status">{displayStatus}</span>
                 </dd>
               </div>
             </dl>
 
-            {report.status === 'open' && !confirming && (
+            {reportOpen && !confirming && (
               <div className="counter-close__actions">
                 <button
                   type="button"
@@ -269,7 +292,7 @@ export default function CloseLostReportPanel({ prefill = null }) {
               </div>
             )}
 
-            {report.status === 'open' && confirming && (
+            {reportOpen && confirming && (
               <div
                 className="counter-close__confirm"
                 role="group"
@@ -315,7 +338,12 @@ export default function CloseLostReportPanel({ prefill = null }) {
             )}
 
             {closed && (
-              <p className="counter-close__closed" role="status">
+              <p
+                className="counter-close__closed"
+                role="status"
+                tabIndex={-1}
+                ref={closedNoticeRef}
+              >
                 <Icon name="check_circle" />
                 Report closed. Offices will no longer match or contact the
                 student or visitor about it.

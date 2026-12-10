@@ -107,9 +107,7 @@ test.describe('open lost-report queue (US-44)', () => {
     expect(closes).toHaveLength(0);
     await form.getByRole('button', { name: 'Close report' }).click();
 
-    await expect(
-      page.getByText('Report LR-0100 closed as duplicate report.'),
-    ).toBeVisible();
+    await expect(page.getByText('Report LR-0100 closed.')).toBeFocused();
     await expect(page.locator('.lost-report')).toHaveCount(1);
     await expect(
       page.getByRole('button', { name: 'Close report LR-0100' }),
@@ -117,6 +115,43 @@ test.describe('open lost-report queue (US-44)', () => {
     expect(closes).toEqual([
       { p_ref_code: 'LR-0100', p_reason: 'duplicate', p_note: null },
     ]);
+  });
+
+  test('removes a queue row closed through the lookup panel', async ({
+    page,
+  }) => {
+    await mockRpc(page, 'staff_list_open_lost_reports', () => ({
+      json: [queue[1]],
+    }));
+    await mockRpc(page, 'staff_lookup_lost_report', () => ({
+      json: [{ ...queue[1], status: 'open' }],
+    }));
+    const closes = await mockRpc(page, 'staff_close_lost_report', () => ({
+      json: [
+        {
+          ref_code: 'LR-0100',
+          status: 'closed',
+          closed_at: '2026-11-15T08:00:00Z',
+        },
+      ],
+    }));
+
+    await openRoute(page, '/staff/items');
+    await expect(page.locator('.lost-report')).toHaveCount(1);
+
+    const panel = page.locator('.counter-close');
+    await page.getByLabel('Student or visitor reference code').fill('LR-0100');
+    await panel.getByRole('button', { name: 'Look Up' }).click();
+    await panel.getByRole('button', { name: 'Close Report' }).click();
+    await panel.getByRole('radio', { name: 'Invalid or spam' }).check();
+    await panel.getByRole('button', { name: 'Yes, close report' }).click();
+
+    // The queue shares the closure, so it does not need a reload.
+    await expect(page.locator('.lost-report')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: 'No open lost reports' }),
+    ).toBeVisible();
+    expect(closes).toHaveLength(1);
   });
 
   test('requires a note when the reason is other', async ({ page }) => {

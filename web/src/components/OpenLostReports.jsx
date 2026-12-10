@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import CloseReasonFieldset from './CloseReasonFieldset.jsx';
 import {
-  LOST_REPORT_CLOSE_REASONS,
   fetchOpenLostReports,
   staffCloseLostReport,
 } from '../lib/lostReport.js';
@@ -29,13 +28,6 @@ function formatFiledDate(value) {
   }).format(date);
 }
 
-/** The human label for a saved reason id, for the confirmation message. */
-function reasonLabel(id) {
-  return (
-    LOST_REPORT_CLOSE_REASONS.find((reason) => reason.id === id)?.label ?? id
-  );
-}
-
 /*
  * The citywide queue of still-open lost reports (US-44).
  *
@@ -47,7 +39,7 @@ function reasonLabel(id) {
  * admin) and projects no contact details and no close key. This component is a
  * convenience, never the security boundary.
  */
-export default function OpenLostReports() {
+export default function OpenLostReports({ closedRefs = [], onClosed }) {
   const headingId = useId();
   const reasonName = useId();
   const noteId = useId();
@@ -64,6 +56,7 @@ export default function OpenLostReports() {
   const [closingBusy, setClosingBusy] = useState(false);
   const [closeError, setCloseError] = useState('');
   const [notice, setNotice] = useState('');
+  const noticeRef = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,6 +87,12 @@ export default function OpenLostReports() {
   useEffect(() => {
     if (closingId) firstReasonRef.current?.focus();
   }, [closingId]);
+
+  // The close button unmounts with the row, so move focus to the status region
+  // rather than letting it fall to the body.
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
 
   function removeFromQueue(refCode) {
     setReports((rows) => (rows ?? []).filter((row) => row.refCode !== refCode));
@@ -131,9 +130,11 @@ export default function OpenLostReports() {
         note,
       });
       removeFromQueue(closed.refCode);
-      setNotice(
-        `Report ${closed.refCode} closed as ${reasonLabel(reason).toLowerCase()}.`,
-      );
+      // The RPC is idempotent, so a row another counter already closed returns
+      // the existing closure; a neutral notice avoids claiming this reason was
+      // the one stored.
+      setNotice(`Report ${closed.refCode} closed.`);
+      onClosed?.(closed.refCode);
       resetClosing();
     } catch (closeErrorValue) {
       if (import.meta.env.DEV)
@@ -147,6 +148,12 @@ export default function OpenLostReports() {
   }
 
   const loading = reports === null;
+  // A close through the lookup panel reaches this queue through closedRefs, so
+  // its row goes away without waiting for a reload.
+  const closed = new Set(closedRefs);
+  const visibleReports = (reports ?? []).filter(
+    (row) => !closed.has(row.refCode),
+  );
 
   return (
     <section className="lost-reports" aria-labelledby={headingId}>
@@ -161,7 +168,12 @@ export default function OpenLostReports() {
         </p>
       </div>
 
-      <p className="lost-reports__notice" role="status">
+      <p
+        className="lost-reports__notice"
+        role="status"
+        tabIndex={-1}
+        ref={noticeRef}
+      >
         {notice}
       </p>
 
@@ -185,7 +197,7 @@ export default function OpenLostReports() {
           <Icon name="hourglass_top" className="icon--pulse" />
           Loading open lost reports…
         </p>
-      ) : reports.length === 0 ? (
+      ) : visibleReports.length === 0 ? (
         <section className="state" role="status">
           <h3 className="state__title">No open lost reports</h3>
           <p className="state__text">
@@ -196,10 +208,11 @@ export default function OpenLostReports() {
       ) : (
         <>
           <p className="results__count" role="status">
-            {reports.length} open {reports.length === 1 ? 'report' : 'reports'}
+            {visibleReports.length} open{' '}
+            {visibleReports.length === 1 ? 'report' : 'reports'}
           </p>
           <ul className="lost-reports__list">
-            {reports.map((report) => {
+            {visibleReports.map((report) => {
               const isClosing = closingId === report.id;
               return (
                 <li className="lost-report" key={report.id}>

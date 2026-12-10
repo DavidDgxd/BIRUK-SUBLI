@@ -45,6 +45,16 @@ export default function StaffItems() {
   const [lostError, setLostError] = useState('');
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const [closePrefill, setClosePrefill] = useState(null);
+  // US-44: both close paths share one list of just-closed references, so a
+  // report closed in the queue disappears from it and one closed through the
+  // lookup panel stops showing as open in the queue without a reload.
+  const [closedRefs, setClosedRefs] = useState([]);
+
+  function handleReportClosed(refCode) {
+    setClosedRefs((list) =>
+      list.includes(refCode) ? list : [...list, refCode],
+    );
+  }
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -252,9 +262,16 @@ export default function StaffItems() {
                 onOpenClosePanel={openClosePanel}
               />
 
-              <OpenLostReports />
+              <CloseLostReportPanel
+                prefill={closePrefill}
+                closedRefs={closedRefs}
+                onClosed={handleReportClosed}
+              />
 
-              <CloseLostReportPanel prefill={closePrefill} />
+              <OpenLostReports
+                closedRefs={closedRefs}
+                onClosed={handleReportClosed}
+              />
             </>
           </StaffGate>
         </main>
