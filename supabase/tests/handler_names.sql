@@ -127,9 +127,12 @@ begin
 
     -- Release: the holding office records who released the item.
     perform pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
-    if pg_temp.release_state(v_item, null) <> '22023' then raise exception 'release without a name accepted'; end if;
-    if pg_temp.release_state(v_item, v_long) <> '22023' then raise exception 'release with an over-long name accepted'; end if;
-    if pg_temp.release_state(v_item, ' Juan Dela Cruz ') <> 'ok' then raise exception 'release with a name rejected'; end if;
+    v_state := pg_temp.release_state(v_item, null);
+    if v_state <> '22023' then raise exception 'release without a name accepted (state=%)', v_state; end if;
+    v_state := pg_temp.release_state(v_item, v_long);
+    if v_state <> '22023' then raise exception 'release with an over-long name accepted (state=%)', v_state; end if;
+    v_state := pg_temp.release_state(v_item, ' Juan Dela Cruz ');
+    if v_state <> 'ok' then raise exception 'release with a name rejected (state=%)', v_state; end if;
     if (select released_by_name from public.items where id = v_item) <> 'Juan Dela Cruz' then
         raise exception 'released-by name not stored trimmed';
     end if;
@@ -139,9 +142,12 @@ begin
         is_cash, cash_amount, reward_date)
     values (v_cash, 'BS-0200', 'Brown envelope', 'Cash', 'held', 'UB_SECURITY',
         true, 5000, current_date - 1);
-    if pg_temp.payout_state(v_cash, '  ') <> '22023' then raise exception 'payout without a name accepted'; end if;
-    if pg_temp.payout_state(v_cash, v_long) <> '22023' then raise exception 'payout with an over-long name accepted'; end if;
-    if pg_temp.payout_state(v_cash, 'Juan Dela Cruz') <> 'ok' then raise exception 'payout with a name rejected'; end if;
+    v_state := pg_temp.payout_state(v_cash, '  ');
+    if v_state <> '22023' then raise exception 'payout without a name accepted (state=%)', v_state; end if;
+    v_state := pg_temp.payout_state(v_cash, v_long);
+    if v_state <> '22023' then raise exception 'payout with an over-long name accepted (state=%)', v_state; end if;
+    v_state := pg_temp.payout_state(v_cash, 'Juan Dela Cruz');
+    if v_state <> 'ok' then raise exception 'payout with a name rejected (state=%)', v_state; end if;
     if (select finder_payout_by_name from public.items where id = v_cash) <> 'Juan Dela Cruz' then
         raise exception 'paid-out-by name not stored';
     end if;
