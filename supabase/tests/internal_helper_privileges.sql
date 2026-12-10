@@ -59,6 +59,8 @@ create or replace function public.mask_public_image_similarity(
 ) returns float language sql as $$ select 0::float $$;
 create or replace function public.search_tokens(q text) returns text[]
 language sql as $$ select '{}'::text[] $$;
+create or replace function public.is_valid_contact(p_contact text) returns boolean
+language sql as $$ select true $$;
 create or replace function public.prune_login_history_retention()
 returns trigger language plpgsql as $$ begin return null; end $$;
 
@@ -82,6 +84,12 @@ grant execute on function public.get_item_public(uuid)
 
 \ir ../migrations/20261129200000_revoke_internal_helper_execute.sql
 
+-- is_valid_contact's revoke ships in the #231 contact migration, which
+-- cannot run against these stand-ins (it re-creates the save RPCs); apply
+-- its revoke to the stand-in directly.
+revoke all on function public.is_valid_contact(text)
+    from public, anon, authenticated, service_role;
+
 revoke all on function public.prune_login_history_retention()
     from public, anon, authenticated, service_role;
 
@@ -102,6 +110,7 @@ declare
         'public.mask_public_similarity(float, text, boolean)',
         'public.mask_public_image_similarity(float, text, boolean)',
         'public.search_tokens(text)',
+        'public.is_valid_contact(text)',
         'public.prune_login_history_retention()'
     ];
 begin

@@ -84,7 +84,7 @@ async function completeIntake(page) {
     .fill('Wooden handle, small tear near the canopy.');
   await page.getByRole('button', { name: 'Take into custody' }).click();
   await expect(
-    page.getByRole('heading', { name: 'Item taken into custody' }),
+    page.getByRole('heading', { name: 'Item received at the University of Baguio Security Office' }),
   ).toBeVisible();
 }
 

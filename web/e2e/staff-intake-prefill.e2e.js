@@ -138,6 +138,79 @@ test.describe('staff intake prefill (US-10)', () => {
     ).toBeVisible();
   });
 
+  test('converts a report with a legacy badly formatted contact as non-cash (#253 review)', async ({
+    page,
+  }) => {
+    const submissions = [];
+    const legacyReport = { ...REPORT, finder_contact: '67' };
+
+    await page.route('https://example.test/found-report.webp', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: PNG_1PX,
+      }),
+    );
+    await page.route('**/rest/v1/found_reports**', (route) => {
+      if (route.request().method() !== 'GET') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: '[]',
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(submissions.length ? [] : [legacyReport]),
+      });
+    });
+    await page.route('**/rest/v1/rpc/submit_staff_custody', (route) => {
+      submissions.push(route.request().postDataJSON());
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          { ref_code: 'BS-0116', item_id: 'e2e-item-legacy-contact' },
+        ]),
+      });
+    });
+    await page.route('**/embed/text', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ vector: TEXT_VECTOR }),
+      }),
+    );
+    await page.route('**/embed/image', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ vector: IMAGE_VECTOR }),
+      }),
+    );
+
+    await openRoute(page, '/staff/intake');
+    await page.getByRole('button', { name: /FR-0101/ }).click();
+    await expect(
+      page.getByText('Pre-filled from self-report FR-0101'),
+    ).toBeVisible();
+
+    // Non-cash: the finder contact field is not shown, so the legacy bad
+    // contact must not block (or be sent with) this intake.
+    await page.getByLabel('Category').selectOption('General');
+    await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+    await page.getByRole('button', { name: 'Take into custody' }).click();
+
+    await expect(page.getByText('BS-0116')).toBeVisible();
+    expect(submissions).toHaveLength(1);
+    expect(submissions[0]).toMatchObject({
+      p_found_report_id: REPORT.id,
+      p_category: 'General',
+      p_finder_contact: null,
+    });
+  });
+
   test('keeps fields already entered when a report is selected', async ({
     page,
   }) => {

@@ -237,3 +237,162 @@ test.describe('a11y /staff/login errors', () => {
     });
   }
 });
+
+/*
+ * US-42: the route loop above audits /staff/items with the default empty
+ * fixture, so the search box, a filtered results region and the found
+ * lost-report panel are never exercised. These tests mock a populated list and
+ * a found report and audit each state at every configured viewport.
+ */
+const SEARCH_ITEMS = [
+  {
+    id: 'a11y-item-1',
+    ref_code: 'BS-0701',
+    title: 'Blue umbrella',
+    category: 'Umbrella',
+    date_received: '2026-11-01',
+    storage_location: 'Locker 2, Bin B',
+    description: 'serial 12345',
+  },
+];
+
+const SEARCH_LOST_REPORT = {
+  ref_code: 'LR-0100',
+  description: 'Blue backpack with a logo',
+  area_route: 'Session Road',
+  date_lost: '2026-11-10',
+  status: 'open',
+};
+
+async function mockDashboardSearch(page) {
+  await page.route('**/rest/v1/items?**', (route) => {
+    const select =
+      new URL(route.request().url()).searchParams.get('select') ?? '';
+    if (select.includes('ref_code')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(SEARCH_ITEMS),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        is_cash: false,
+        cash_amount: null,
+        reward_date: null,
+        finder_name: null,
+      }),
+    });
+  });
+
+  await page.route('**/rest/v1/rpc/staff_lookup_lost_report', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([SEARCH_LOST_REPORT]),
+    }),
+  );
+}
+
+async function expectSensibleHeadingOrder(page) {
+  const levels = await page
+    .locator('h1, h2, h3, h4, h5, h6')
+    .evaluateAll((nodes) =>
+      nodes
+        .filter((node) => node.checkVisibility())
+        .map((node) => Number(node.tagName[1])),
+    );
+  expect(levels.filter((level) => level === 1)).toHaveLength(1);
+  levels.forEach((level, index) => {
+    if (index > 0) expect(level).toBeLessThanOrEqual(levels[index - 1] + 1);
+  });
+}
+
+test.describe('a11y /staff/items dashboard search', () => {
+  test.use({ signedInAs: 'office' });
+
+  for (const theme of ['light', 'dark']) {
+    test(`${theme} theme: filtered held items`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await mockDashboardSearch(page);
+      await openRoute(page, '/staff/items');
+
+      const search = page.getByRole('searchbox', {
+        name: 'Search held items and lost-report codes',
+      });
+      await search.fill('umbrella');
+
+      const results = page.getByRole('region', {
+        name: 'Held items matching umbrella',
+      });
+      await expect(results).toBeVisible();
+      await expect(results).toContainText('Blue umbrella');
+      await expect(results).toContainText('Locker 2, Bin B');
+      await expect(results).toContainText('serial 12345');
+
+      await expectNoA11yViolations(page);
+      await expectSensibleHeadingOrder(page);
+    });
+
+    test(`${theme} theme: found lost report`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await mockDashboardSearch(page);
+      await openRoute(page, '/staff/items');
+
+      const search = page.getByRole('searchbox', {
+        name: 'Search held items and lost-report codes',
+      });
+      await search.fill('LR-0100');
+
+      const panel = page.locator('.staff-lost');
+      await expect(
+        panel.getByRole('heading', { name: 'Lost report' }),
+      ).toBeVisible();
+      await expect(panel).toContainText('LR-0100');
+      await expect(panel).toContainText('Blue backpack with a logo');
+      await expect(panel).toContainText('Session Road');
+
+      await expectNoA11yViolations(page);
+      await expectSensibleHeadingOrder(page);
+    });
+
+    // #239: the received-date range applied, then an impossible range.
+    test(`${theme} theme: received-date filter`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-11-04T04:00:00Z'));
+      await page.emulateMedia({ colorScheme: theme });
+      await mockDashboardSearch(page);
+      await openRoute(page, '/staff/items');
+
+      await page.getByLabel('Received from').fill('2026-11-01');
+      await page.getByLabel('Received to').fill('2026-11-02');
+      await expect(
+        page.getByRole('region', {
+          name: 'Held items received from 1 Nov 2026 to 2 Nov 2026',
+        }),
+      ).toContainText('Blue umbrella');
+
+      await expectNoA11yViolations(page);
+      await expectSensibleHeadingOrder(page);
+    });
+
+    test(`${theme} theme: received-date error`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-11-04T04:00:00Z'));
+      await page.emulateMedia({ colorScheme: theme });
+      await mockDashboardSearch(page);
+      await openRoute(page, '/staff/items');
+
+      await page.getByLabel('Received from').fill('2026-11-03');
+      await page.getByLabel('Received to').fill('2026-11-01');
+      await expect(page.locator('.staff-search .form-error')).toBeVisible();
+      await expect(page.getByLabel('Received to')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+
+      await expectNoA11yViolations(page);
+      await expectSensibleHeadingOrder(page);
+    });
+  }
+});

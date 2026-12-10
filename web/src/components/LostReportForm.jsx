@@ -9,6 +9,10 @@ import {
   lostDateWindow,
   submitLostReport,
 } from '../lib/lostReport.js';
+import {
+  CONTACT_FORMAT_MESSAGE,
+  isValidContact,
+} from '../lib/contactFormat.js';
 
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -38,6 +42,7 @@ export default function LostReportForm({ onReceiptChange }) {
   const [areaRoute, setAreaRoute] = useState('');
   const [dateLost, setDateLost] = useState(() => lostDateWindow().max);
   const [contactInfo, setContactInfo] = useState('');
+  const [contactError, setContactError] = useState('');
   const [photo, setPhoto] = useState(null); // { file, url }
   const [error, setError] = useState('');
   // The server refused the date (its campus clock can disagree with ours).
@@ -48,6 +53,7 @@ export default function LostReportForm({ onReceiptChange }) {
   const descriptionRef = useRef(null);
   const areaRouteRef = useRef(null);
   const dateLostRef = useRef(null);
+  const contactRef = useRef(null);
   const fileInputRef = useRef(null);
   const receiptRef = useRef(null);
   const controllerRef = useRef(null);
@@ -61,6 +67,7 @@ export default function LostReportForm({ onReceiptChange }) {
   const dateHintId = useId();
   const contactId = useId();
   const contactHintId = useId();
+  const contactErrorId = useId();
   const photoId = useId();
   const photoHintId = useId();
   const errorId = useId();
@@ -105,6 +112,7 @@ export default function LostReportForm({ onReceiptChange }) {
   async function handleSubmit(event) {
     event.preventDefault();
     if (status === 'submitting') return;
+    setContactError('');
 
     const trimmedDescription = description.trim();
     const trimmedArea = areaRoute.trim();
@@ -125,8 +133,15 @@ export default function LostReportForm({ onReceiptChange }) {
       dateLostRef.current?.focus();
       return;
     }
+    // Contact is optional here, so it is only checked when filled in (#231).
+    if (contactInfo.trim() && !isValidContact(contactInfo)) {
+      setContactError(CONTACT_FORMAT_MESSAGE);
+      contactRef.current?.focus();
+      return;
+    }
 
     setError('');
+    setContactError('');
     setDateRejected(false);
     setStatus('submitting');
 
@@ -310,15 +325,28 @@ export default function LostReportForm({ onReceiptChange }) {
         <FieldLabel htmlFor={contactId}>Contact information</FieldLabel>
         <input
           id={contactId}
+          ref={contactRef}
           className="field__control"
           type="text"
           maxLength={MAX_SHORT_LENGTH}
           placeholder="Phone number or email"
           autoComplete="tel"
           value={contactInfo}
-          aria-describedby={contactHintId}
-          onChange={(event) => setContactInfo(event.target.value)}
+          aria-describedby={
+            contactError ? `${contactHintId} ${contactErrorId}` : contactHintId
+          }
+          aria-invalid={contactError ? 'true' : undefined}
+          onChange={(event) => {
+            setContactInfo(event.target.value);
+            if (contactError) setContactError('');
+          }}
         />
+        {contactError && (
+          <p className="field__error" id={contactErrorId} role="alert">
+            <Icon name="error" />
+            {contactError}
+          </p>
+        )}
         <p className="field__hint" id={contactHintId}>
           Only counter staff can see this. It is used to reach you if your item
           turns up. If you leave this empty, we can&rsquo;t contact you. Check

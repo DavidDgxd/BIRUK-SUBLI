@@ -5,6 +5,10 @@ import OfficeDirectory from './OfficeDirectory.jsx';
 import FieldLabel from './FieldLabel.jsx';
 import PhotoDropzone from './PhotoDropzone.jsx';
 import { submitFoundReport } from '../lib/foundReport.js';
+import {
+  CONTACT_FORMAT_MESSAGE,
+  isValidContact,
+} from '../lib/contactFormat.js';
 import { ACCEPTED_IMAGE_TYPES, MAX_SOURCE_BYTES } from '../lib/storage.js';
 
 const ACCEPTED_TYPES = ACCEPTED_IMAGE_TYPES;
@@ -45,6 +49,7 @@ export default function FoundReportForm({ onReceiptChange }) {
   const [foundLocation, setFoundLocation] = useState('');
   const [foundDate, setFoundDate] = useState(todayIso);
   const [finderContact, setFinderContact] = useState('');
+  const [contactError, setContactError] = useState('');
   const [photo, setPhoto] = useState(null); // { file, url }
   const [error, setError] = useState('');
   const [status, setStatus] = useState('idle'); // 'idle' | 'submitting' | 'done'
@@ -53,6 +58,7 @@ export default function FoundReportForm({ onReceiptChange }) {
   const noteRef = useRef(null);
   const locationRef = useRef(null);
   const foundDateRef = useRef(null);
+  const contactRef = useRef(null);
   const fileInputRef = useRef(null);
   const receiptRef = useRef(null);
   const controllerRef = useRef(null);
@@ -64,6 +70,7 @@ export default function FoundReportForm({ onReceiptChange }) {
   const foundDateId = useId();
   const contactId = useId();
   const contactHintId = useId();
+  const contactErrorId = useId();
   const photoId = useId();
   const photoHintId = useId();
   const errorId = useId();
@@ -107,6 +114,7 @@ export default function FoundReportForm({ onReceiptChange }) {
   async function handleSubmit(event) {
     event.preventDefault();
     if (status === 'submitting') return;
+    setContactError('');
 
     const trimmedNote = shortNote.trim();
     const trimmedLocation = foundLocation.trim();
@@ -129,6 +137,12 @@ export default function FoundReportForm({ onReceiptChange }) {
     if (foundDate > todayIso()) {
       setError('The date you found it cannot be in the future.');
       foundDateRef.current?.focus();
+      return;
+    }
+    // Contact stays optional here, so it is only checked when filled in (#231).
+    if (finderContact.trim() && !isValidContact(finderContact)) {
+      setContactError(CONTACT_FORMAT_MESSAGE);
+      contactRef.current?.focus();
       return;
     }
     if (!photo) {
@@ -170,6 +184,7 @@ export default function FoundReportForm({ onReceiptChange }) {
     setFoundLocation('');
     setFoundDate(todayIso());
     setFinderContact('');
+    setContactError('');
     setPhoto(null);
     setReceipt(null);
     setError('');
@@ -306,15 +321,28 @@ export default function FoundReportForm({ onReceiptChange }) {
         <FieldLabel htmlFor={contactId}>Contact information</FieldLabel>
         <input
           id={contactId}
+          ref={contactRef}
           className="field__control"
           type="text"
           maxLength={MAX_SHORT_LENGTH}
           placeholder="Phone number or email"
           autoComplete="tel"
           value={finderContact}
-          aria-describedby={contactHintId}
-          onChange={(event) => setFinderContact(event.target.value)}
+          aria-describedby={
+            contactError ? `${contactHintId} ${contactErrorId}` : contactHintId
+          }
+          aria-invalid={contactError ? 'true' : undefined}
+          onChange={(event) => {
+            setFinderContact(event.target.value);
+            if (contactError) setContactError('');
+          }}
         />
+        {contactError && (
+          <p className="field__error" id={contactErrorId} role="alert">
+            <Icon name="error" />
+            {contactError}
+          </p>
+        )}
         <p className="field__hint" id={contactHintId}>
           Only counter staff can see this. It is used to reach you about the
           item you handed in.

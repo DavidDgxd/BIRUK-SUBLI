@@ -23,6 +23,7 @@ export default function SearchPanel({
   initialPhoto = null,
   compact = false,
   focusToken = 0,
+  onBeforeSearch,
 }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -119,6 +120,9 @@ export default function SearchPanel({
       : new URLSearchParams();
     if (text) params.set('q', text);
     else params.delete('q');
+    // The results page adds filters still waiting to be applied, or cancels
+    // the search when they are invalid and it has shown why.
+    if (compact && onBeforeSearch?.(params) === false) return;
 
     navigate(
       { pathname: '/search', search: params.toString() },
