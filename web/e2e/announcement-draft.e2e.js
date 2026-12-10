@@ -272,6 +272,7 @@ test('a dismissed caption never reaches the announcement draft (#230)', async ({
   await page.getByLabel('Item Name').fill('Maya wallet with strap');
   await page.getByLabel('Category').selectOption('Bags & Wallets');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   await page
     .getByLabel('Private verification notes')
     .fill('Blue lining, card slot in front.');
@@ -324,6 +325,7 @@ test('an accepted caption is reused by the announcement draft (#230)', async ({
 
   await page.getByLabel('Category').selectOption('Bags & Wallets');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   await page
     .getByLabel('Private verification notes')
     .fill('Blue lining, card slot in front.');
@@ -373,6 +375,7 @@ test('keeps the full caption when the auto-filled name is kept (#252 review)', a
 
   await page.getByLabel('Category').selectOption('Bags & Wallets');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   await page
     .getByLabel('Private verification notes')
     .fill('Blue lining, card slot in front.');

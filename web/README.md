@@ -274,7 +274,9 @@ rule applies at the other counter steps — **Released by** in
 and `get_item_public` returns `received_by_name` on the item page to
 signed-in staff alone (anon callers get null). The search/browse read paths
 never select them, and items recorded before US-43 have null names, shown
-as "Not recorded".
+as "Not recorded". The migration and the web change ship together: the old
+web does not send handler names, so the new RPCs reject its submissions,
+and the new web sends parameters the old RPCs do not accept.
 
 ### Possible lost-item matches (US-16)
 

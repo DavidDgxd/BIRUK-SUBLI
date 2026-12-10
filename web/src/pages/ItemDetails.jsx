@@ -10,6 +10,7 @@ import { useStaffAuth } from '../context/StaffAuthContext.jsx';
 import { fetchCustodyRecord } from '../lib/itemCustody.js';
 import { fetchPublicItem } from '../lib/itemDetails.js';
 import { releaseItemAtCounter } from '../lib/itemRelease.js';
+import { validateHandlerName } from '../lib/handlerName.js';
 import { fetchPrivateNotes } from '../lib/staffItems.js';
 import {
   art720Reward,
@@ -95,6 +96,7 @@ export default function ItemDetails() {
   const [claimantName, setClaimantName] = useState('');
   const [claimantIdRef, setClaimantIdRef] = useState('');
   const [releasedByName, setReleasedByName] = useState('');
+  const [releasedByError, setReleasedByError] = useState('');
   const [releaseNotes, setReleaseNotes] = useState('');
   const [releaseStatus, setReleaseStatus] = useState('idle');
   const [releaseError, setReleaseError] = useState('');
@@ -120,6 +122,7 @@ export default function ItemDetails() {
   const releaseNameId = useId();
   const releaseIdFieldId = useId();
   const releasedById = useId();
+  const releasedByErrorId = useId();
   const releaseNotesId = useId();
   const cancelReasonId = useId();
   const oneTenthReceiptId = useId();
@@ -157,6 +160,7 @@ export default function ItemDetails() {
     setClaimantName('');
     setClaimantIdRef('');
     setReleasedByName('');
+    setReleasedByError('');
     setReleaseNotes('');
     setReleaseError('');
     setReleaseStatus('idle');
@@ -420,6 +424,7 @@ export default function ItemDetails() {
   async function handleRelease(event) {
     event.preventDefault();
     if (releaseStatus === 'saving') return;
+    setReleasedByError('');
 
     const cleanName = claimantName.trim();
     const cleanIdRef = claimantIdRef.trim();
@@ -435,18 +440,19 @@ export default function ItemDetails() {
       return;
     }
     const cleanReleasedBy = releasedByName.trim();
-    if (!cleanReleasedBy) {
-      setReleaseError('Enter your name as the staff releasing this item.');
-      releasedByRef.current?.focus();
-      return;
-    }
-    if ([...cleanReleasedBy].length > 80) {
-      setReleaseError('Your name must be 80 characters or fewer.');
+    const handlerError = validateHandlerName(cleanReleasedBy);
+    if (handlerError) {
+      setReleasedByError(
+        handlerError === 'Enter your name.'
+          ? 'Enter your name as the staff releasing this item.'
+          : handlerError,
+      );
       releasedByRef.current?.focus();
       return;
     }
 
     setReleaseError('');
+    setReleasedByError('');
     setReleaseStatus('saving');
 
     // A confirm that beats the cash check waits for it here instead of being
@@ -508,6 +514,7 @@ export default function ItemDetails() {
       setClaimantName('');
       setClaimantIdRef('');
       setReleasedByName('');
+      setReleasedByError('');
       setReleaseNotes('');
       setCancelReason('');
       setOneTenthReceipt('');
@@ -988,20 +995,31 @@ export default function ItemDetails() {
                           value={releasedByName}
                           onChange={(event) => {
                             setReleasedByName(event.target.value);
+                            if (releasedByError) setReleasedByError('');
                             setReleaseError('');
                           }}
                           autoComplete="off"
                           maxLength={80}
                           required
                           disabled={releaseStatus === 'saving'}
-                          aria-invalid={
-                            Boolean(releaseError) && !releasedByName.trim()
+                          aria-describedby={
+                            releasedByError ? releasedByErrorId : undefined
                           }
+                          aria-invalid={releasedByError ? 'true' : undefined}
                         />
                         <p className="field__hint">
                           Your name is recorded with the release so the
                           office knows who handed the item over.
                         </p>
+                        {releasedByError && (
+                          <p
+                            className="field__error"
+                            id={releasedByErrorId}
+                            role="alert"
+                          >
+                            {releasedByError}
+                          </p>
+                        )}
                       </div>
 
                       {rewardDue && (

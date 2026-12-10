@@ -94,6 +94,7 @@ class HandlerNameTests(unittest.TestCase):
             fn = last_definition(read(path), "get_item_public")
             # Only the receiving name, and only inside the staff condition.
             self.assertIn("items.received_by_name", fn)
+            self.assertIn("o.id = items.holding_office_id", fn)
             self.assertIn("o.auth_user_id = auth.uid()", fn)
             self.assertIn("o.status = 'active'", fn)
             self.assertNotIn("released_by_name", fn)

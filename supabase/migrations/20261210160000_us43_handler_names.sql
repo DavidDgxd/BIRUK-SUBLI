@@ -602,7 +602,8 @@ as $$
             when coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') = 'central_admin'
                 or exists (
                     select 1 from public.offices o
-                    where o.auth_user_id = auth.uid() and o.status = 'active'
+                    where o.id = items.holding_office_id
+                      and o.auth_user_id = auth.uid() and o.status = 'active'
                 )
             then items.received_by_name
         end as received_by_name

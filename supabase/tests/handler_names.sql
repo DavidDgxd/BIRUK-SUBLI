@@ -172,6 +172,10 @@ begin
     if (select received_by_name from public.get_item_public('55555555-5555-5555-5555-555555555503')) <> 'Rosa Reyes' then
         raise exception 'staff did not see the received-by name on the item page';
     end if;
+    perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+    if exists (select 1 from public.get_item_public('55555555-5555-5555-5555-555555555503') where received_by_name is not null) then
+        raise exception 'other office saw the received-by name on the item page';
+    end if;
     perform pg_temp.as_user('');
     if exists (select 1 from public.get_item_public('55555555-5555-5555-5555-555555555503') where received_by_name is not null) then
         raise exception 'anon saw the received-by name on the public item page';

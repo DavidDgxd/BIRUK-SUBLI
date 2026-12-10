@@ -6,6 +6,7 @@ import {
   releaseCashRewardToFinder,
 } from '../lib/cashReward.js';
 import { formatPeso } from '../lib/cashReminders.js';
+import { validateHandlerName } from '../lib/handlerName.js';
 
 const PAYOUT_ERROR_COPY = {
   forbidden:
@@ -35,6 +36,7 @@ export default function FinderPayoutForm({
   const [idLast4, setIdLast4] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
   const [paidOutByName, setPaidOutByName] = useState('');
+  const [paidOutByError, setPaidOutByError] = useState('');
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
 
@@ -49,6 +51,7 @@ export default function FinderPayoutForm({
   const idLast4Id = useId();
   const receiptId = useId();
   const paidOutById = useId();
+  const paidOutByErrorId = useId();
 
   // The finder name from US-27 intake arrives after the cash check. Fill it in
   // once, and never overwrite what the officer has typed since.
@@ -61,6 +64,7 @@ export default function FinderPayoutForm({
   async function handleSubmit(event) {
     event.preventDefault();
     if (status === 'saving') return;
+    setPaidOutByError('');
 
     const cleanName = finderName.trim();
     const cleanType = idType.trim();
@@ -93,13 +97,13 @@ export default function FinderPayoutForm({
       return;
     }
     const cleanPaidOutBy = paidOutByName.trim();
-    if (!cleanPaidOutBy) {
-      setError('Enter your name as the staff paying out this reward.');
-      paidOutByRef.current?.focus();
-      return;
-    }
-    if ([...cleanPaidOutBy].length > 80) {
-      setError('Your name must be 80 characters or fewer.');
+    const handlerError = validateHandlerName(cleanPaidOutBy);
+    if (handlerError) {
+      setPaidOutByError(
+        handlerError === 'Enter your name.'
+          ? 'Enter your name as the staff paying out this reward.'
+          : handlerError,
+      );
       paidOutByRef.current?.focus();
       return;
     }
@@ -263,18 +267,25 @@ export default function FinderPayoutForm({
           value={paidOutByName}
           onChange={(event) => {
             setPaidOutByName(event.target.value);
+            if (paidOutByError) setPaidOutByError('');
             setError('');
           }}
           autoComplete="off"
           maxLength={80}
           required
           disabled={status === 'saving'}
-          aria-invalid={Boolean(error) && !paidOutByName.trim()}
+          aria-describedby={paidOutByError ? paidOutByErrorId : undefined}
+          aria-invalid={paidOutByError ? 'true' : undefined}
         />
         <p className="field__hint">
           Your name is recorded with the payout so the office knows who
           handed the reward over.
         </p>
+        {paidOutByError && (
+          <p className="field__error" id={paidOutByErrorId} role="alert">
+            {paidOutByError}
+          </p>
+        )}
       </div>
 
       <div aria-live="polite">
