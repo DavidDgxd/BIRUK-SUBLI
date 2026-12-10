@@ -41,7 +41,7 @@ describe('listHeldItems', () => {
 
     expect(from).toHaveBeenCalledWith('items');
     expect(query.select).toHaveBeenCalledWith(
-      'id, ref_code, title, category, date_received, storage_location, description',
+      'id, ref_code, title, category, date_received, storage_location, description, is_cash, cash_amount, is_high_value_cash',
     );
     // #205 keeps the officer's own storage note and verification notes visible;
     // contact details and close keys are never part of this projection.
@@ -217,6 +217,27 @@ describe('filterHeldItems by received date (#239)', () => {
     expect(filterHeldItems(items, 'wallet', { to: '2026-11-02' })).toEqual([
       items[1],
     ]);
+  });
+});
+
+describe('filterHeldItems high-value cash only (US-46)', () => {
+  const items = [
+    { id: '1', title: 'Brown envelope', is_high_value_cash: true },
+    { id: '2', title: 'Blue wallet', is_high_value_cash: false },
+    { id: '3', title: 'Red pouch' },
+  ];
+
+  it('keeps only flagged rows when the filter is on', () => {
+    expect(filterHeldItems(items, '', {}, true)).toEqual([items[0]]);
+  });
+
+  it('combines the flag with the text search', () => {
+    expect(filterHeldItems(items, 'brown', {}, true)).toEqual([items[0]]);
+    expect(filterHeldItems(items, 'wallet', {}, true)).toEqual([]);
+  });
+
+  it('leaves the list untouched when the filter is off', () => {
+    expect(filterHeldItems(items, '', {}, false)).toBe(items);
   });
 });
 

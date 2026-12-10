@@ -174,6 +174,13 @@ const PATHS = {
       <circle cx="12" cy="7" r="1" />
     </>
   ),
+  payments: (
+    <>
+      <rect x="3" y="6" width="18" height="13" rx="2" />
+      <circle cx="12" cy="12.5" r="2.5" />
+      <path d="M7 10h.01M17 15h.01" />
+    </>
+  ),
   person: (
     <>
       <circle cx="12" cy="8" r="4" />

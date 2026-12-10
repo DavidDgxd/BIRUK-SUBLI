@@ -36,7 +36,21 @@ test('cash intake requires finder details and shows the six-month reward date', 
     .getByLabel('Private verification notes')
     .fill('Brown envelope with a rubber band.');
   await page.getByLabel('Date received').fill('2026-01-15');
+
+  // US-46: the counted amount is required before the item can be taken in.
+  await page.getByRole('button', { name: 'Take into custody' }).click();
+  await expect(
+    page.locator('.field__error').filter({ hasText: 'Enter the amount counted.' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Cash amount')).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
+  expect(submits).toHaveLength(0);
+
   await page.getByLabel('Cash amount').fill('1250.50');
+  await expect(page.getByText('High value', { exact: true })).toBeVisible();
+
   await page.locator('form input[type=file]').setInputFiles({
     name: 'envelope.png',
     mimeType: 'image/png',

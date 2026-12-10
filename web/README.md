@@ -369,6 +369,36 @@ error states are separate.
 No office selector is involved: the held-items query keeps its
 `holding_office_id` and `status = 'held'` filters.
 
+## High-value cash (US-46)
+
+Cash of **PHP 1,000.00 or more** is high value. `items.is_high_value_cash` is a
+stored generated column (`category = 'Cash'` and a non-null amount at or above
+the threshold), so it follows `cash_amount` whenever the amount is recorded or
+corrected. The threshold lives once in the database and once in
+`src/lib/categories.js` (`HIGH_VALUE_CASH_THRESHOLD`, `isHighValueCash()`).
+The flag and the amount stay staff-only: public search, browse and
+`get_item_public` never select either field.
+
+- **Intake** now requires a counted amount for a Cash item. An empty, zero,
+  negative or non-numeric amount is rejected inline with
+  `Enter the amount counted.` and `submit_staff_custody` rejects a missing or
+  non-positive amount (`A cash amount greater than zero is required.`). The form
+  shows the **High value** badge and locked-cabinet guidance as soon as the
+  typed amount reaches the threshold.
+- **Held items** shows the same badge and a **High value cash only** checkbox
+  that filters the office-scoped list locally, combined with the text and
+  received-date filters.
+- **Cash reminders** marks a high-value item with the badge.
+- **Release to owner** requires the officer to tick
+  `Claimant correctly stated the amount and the bills or coins` before
+  `release_item_at_counter` accepts a high-value release. The RPC enforces this
+  too; a missing acknowledgment is rejected with the same wording. Finder
+  payouts (`release_cash_reward_to_finder`) do not use this gate.
+- **Legacy rows** logged before the amount was required keep a null amount.
+  They show `Not recorded` and no badge. The holding office can enter the
+  amount on the item page through `set_item_cash_amount` (`> 0` only), which
+  recomputes the generated flag. Public projections still omit both fields.
+
 ## Announcement drafts (US-24)
 
 The item receipt carries a ready-to-post announcement, editable and copyable

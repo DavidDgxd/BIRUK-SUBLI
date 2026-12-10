@@ -69,6 +69,7 @@ export default function StaffItems() {
 
   const [receivedFrom, setReceivedFrom] = useState('');
   const [receivedTo, setReceivedTo] = useState('');
+  const [highValueOnly, setHighValueOnly] = useState(false);
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -172,8 +173,13 @@ export default function StaffItems() {
   const appliedTo = rangeError ? '' : receivedTo;
   const heldMatches = useMemo(
     () =>
-      filterHeldItems(items, cleanQuery, { from: appliedFrom, to: appliedTo }),
-    [items, cleanQuery, appliedFrom, appliedTo],
+      filterHeldItems(
+        items,
+        cleanQuery,
+        { from: appliedFrom, to: appliedTo },
+        highValueOnly,
+      ),
+    [items, cleanQuery, appliedFrom, appliedTo, highValueOnly],
   );
   const hasDates = Boolean(receivedFrom || receivedTo);
   // Only the field the error is about is marked and described by it. A
@@ -341,6 +347,17 @@ export default function StaffItems() {
                   Asia/Manila calendar. Both ends are included.
                 </p>
 
+                <label className="check-toggle staff-search__high-value">
+                  <input
+                    type="checkbox"
+                    checked={highValueOnly}
+                    onChange={(event) =>
+                      setHighValueOnly(event.target.checked)
+                    }
+                  />
+                  High value cash only
+                </label>
+
                 <div aria-live="polite">
                   {rangeError && (
                     <p className="form-error" id={datesErrorId}>
@@ -358,6 +375,7 @@ export default function StaffItems() {
                 query={cleanQuery}
                 receivedFrom={appliedFrom}
                 receivedTo={appliedTo}
+                highValueOnly={highValueOnly}
                 loading={loading}
                 loadError={loadError}
                 lostCode={lostCode}

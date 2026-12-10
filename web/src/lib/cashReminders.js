@@ -19,7 +19,7 @@ export async function listCashReminders({ signal } = {}) {
   let query = supabase
     .from('staff_reminders_view')
     .select(
-      'id, ref_code, title, reminder_type, reward_date, days_until_reward, cash_amount, finder_name, finder_contact',
+      'id, ref_code, title, reminder_type, reward_date, days_until_reward, cash_amount, is_high_value_cash, finder_name, finder_contact',
     )
     .order('reward_date', { ascending: true })
     .order('ref_code', { ascending: true });
@@ -42,7 +42,7 @@ export async function listCashReminders({ signal } = {}) {
 export async function fetchCashHolding(itemId, signal) {
   let query = supabase
     .from('items')
-    .select('is_cash, cash_amount, reward_date, finder_name')
+    .select('is_cash, cash_amount, is_high_value_cash, reward_date, finder_name')
     .eq('id', itemId)
     .maybeSingle();
 
@@ -54,6 +54,7 @@ export async function fetchCashHolding(itemId, signal) {
   return {
     isCash: data?.is_cash === true,
     cashAmount: data?.cash_amount == null ? null : Number(data.cash_amount),
+    isHighValueCash: data?.is_high_value_cash === true,
     rewardDate: data?.reward_date ?? null,
     finderName: data?.finder_name ?? '',
   };

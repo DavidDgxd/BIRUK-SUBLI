@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import HighValueCashBadge from './HighValueCashBadge.jsx';
 import Icon from './Icon.jsx';
 import { formatPeso } from '../lib/cashReminders.js';
 
@@ -32,7 +33,7 @@ function maskedId(idType, last4) {
   return idType ? `${idType} ${masked}` : masked;
 }
 
-export function PayoutReceipt({ payout }) {
+export function PayoutReceipt({ payout, isHighValueCash = false }) {
   const titleId = useId();
   return (
     <section className="payout-receipt" aria-labelledby={titleId}>
@@ -40,6 +41,11 @@ export function PayoutReceipt({ payout }) {
         <Icon name="ledger_crest" />
         Finder payout recorded
       </h2>
+      {isHighValueCash && (
+        <div className="cash-badge-row">
+          <HighValueCashBadge />
+        </div>
+      )}
       <p className="staff-tools__lead">
         The full amount was handed to the finder under Civil Code Art. 719.
         This record cannot be edited from the counter.
@@ -78,7 +84,7 @@ export function PayoutReceipt({ payout }) {
   );
 }
 
-export function ReleaseRecord({ release, ownerClaim }) {
+export function ReleaseRecord({ release, ownerClaim, isHighValueCash = false }) {
   const titleId = useId();
   return (
     <section className="payout-receipt" aria-labelledby={titleId}>
@@ -86,6 +92,11 @@ export function ReleaseRecord({ release, ownerClaim }) {
         <Icon name="assignment_turned_in" />
         Released to owner
       </h2>
+      {isHighValueCash && (
+        <div className="cash-badge-row">
+          <HighValueCashBadge />
+        </div>
+      )}
       <dl className="payout-receipt__facts">
         <div>
           <dt>Claimant</dt>

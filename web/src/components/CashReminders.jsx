@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import HighValueCashBadge from './HighValueCashBadge.jsx';
 import Icon from './Icon.jsx';
 import { formatPeso, listCashReminders } from '../lib/cashReminders.js';
 
@@ -127,6 +128,7 @@ export default function CashReminders({ reloadKey = 0 }) {
                       >
                         {reminder.title}
                       </Link>
+                      {reminder.is_high_value_cash && <HighValueCashBadge />}
                       <span className="cash-reminder__status">
                         {statusLabel(reminder)}
                       </span>

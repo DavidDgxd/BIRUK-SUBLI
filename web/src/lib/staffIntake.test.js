@@ -39,7 +39,12 @@ vi.mock('./aiService.js', () => ({
 
 vi.mock('./searchItems.js', () => ({ combineEmbeddings }));
 
-import { cashRewardDate, submitStaffCustody, validateCashFinderDetails } from './staffIntake.js';
+import {
+  cashRewardDate,
+  submitStaffCustody,
+  validateCashAmount,
+  validateCashFinderDetails,
+} from './staffIntake.js';
 
 function resolvedRpc({
   data = [
@@ -464,6 +469,60 @@ describe('US-27 cash finder details', () => {
         p_finder_name: 'Juan dela Cruz',
         p_finder_contact: '0917 555 1234',
       }),
+    );
+  });
+});
+
+describe('US-46 cash amount at intake', () => {
+  beforeEach(() => {
+    rpc.mockReset();
+    uploadItemImage.mockReset();
+    embedText.mockReset();
+    embedItemText.mockReset();
+    embedImageOrNull.mockReset();
+    embedImageFromUrlOrNull.mockReset();
+    combineEmbeddings.mockReset();
+
+    rpc.mockReturnValue(resolvedRpc());
+    uploadItemImage.mockResolvedValue('https://example.test/photo.webp');
+    embedText.mockResolvedValue({ embedding: [1, 0] });
+    embedItemText.mockResolvedValue({ embedding: [2, 0] });
+    embedImageOrNull.mockResolvedValue(null);
+    combineEmbeddings.mockImplementation((vectors) => vectors[0]);
+  });
+
+  it('requires a positive amount for cash items', () => {
+    for (const cashAmount of ['', '   ', '0', '-5', 'abc', null, undefined]) {
+      expect(validateCashAmount({ category: 'Cash', cashAmount })).toBe(
+        'Enter the amount counted.',
+      );
+    }
+    expect(validateCashAmount({ category: ' cash ', cashAmount: '0.01' })).toBe(
+      '',
+    );
+    expect(validateCashAmount({ category: 'Cash', cashAmount: '1000' })).toBe(
+      '',
+    );
+  });
+
+  it('does not require an amount for non-cash items', () => {
+    expect(validateCashAmount({ category: 'Wallet', cashAmount: '' })).toBe('');
+  });
+
+  it('sends null instead of 0.00 when a cash amount is missing', async () => {
+    rpc.mockReturnValue(resolvedRpc());
+
+    await submitStaffCustody({
+      ...CUSTODY,
+      category: 'Cash',
+      cashAmount: '   ',
+      finderName: 'Juan dela Cruz',
+      finderContact: '0917 555 1234',
+    });
+
+    expect(rpc).toHaveBeenCalledWith(
+      'submit_staff_custody',
+      expect.objectContaining({ p_cash_amount: null }),
     );
   });
 });

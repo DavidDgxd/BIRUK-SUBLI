@@ -81,6 +81,8 @@ export async function releaseItemAtCounter({
   cancelReason,
   oneTenthRewardReceiptNumber,
   cashRewardDue = false,
+  highValueCash = false,
+  highValueAcknowledged = false,
   signal,
 } = {}) {
   const cleanItemId = (itemId ?? '').trim();
@@ -131,6 +133,13 @@ export async function releaseItemAtCounter({
       'Enter the receipt number for the 1/10th finder reward.',
     );
   }
+  // US-46: the counter must tick the box before high-value cash leaves custody.
+  if (highValueCash && !highValueAcknowledged) {
+    throw new ItemReleaseError(
+      'validation',
+      'Confirm the claimant correctly stated the amount and the bills or coins.',
+    );
+  }
 
   let query = supabase.rpc('release_item_at_counter', {
     p_item_id: cleanItemId,
@@ -141,6 +150,7 @@ export async function releaseItemAtCounter({
     p_cancel_reason: cashRewardDue ? cleanCancelReason : null,
     p_one_tenth_reward_receipt_no: cashRewardDue ? cleanRewardReceipt : null,
     p_released_by_name: cleanReleasedBy,
+    p_high_value_acknowledged: highValueCash && highValueAcknowledged === true,
   });
   if (signal) query = query.abortSignal(signal);
 
