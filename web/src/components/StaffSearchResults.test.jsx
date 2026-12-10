@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import StaffSearchResults from './StaffSearchResults.jsx';
+import StaffSearchResults, {
+  describeReceivedRange,
+} from './StaffSearchResults.jsx';
 
 const items = [
   {
@@ -155,5 +157,87 @@ describe('StaffSearchResults', () => {
     expect(error).toContain('Could not look up the lost report');
     expect(error).toContain('We could not look up that report right now.');
     expect(error).toContain('Try again');
+  });
+  it('describes an applied received-date range (#239)', () => {
+    expect(describeReceivedRange('', '')).toBe('');
+    expect(describeReceivedRange('2026-11-01', '2026-11-02')).toBe(
+      'from 1 Nov 2026 to 2 Nov 2026',
+    );
+    expect(describeReceivedRange('2026-11-02', '2026-11-02')).toBe(
+      'on 2 Nov 2026',
+    );
+    expect(describeReceivedRange('2026-11-02', '')).toBe(
+      'on or after 2 Nov 2026',
+    );
+    expect(describeReceivedRange('', '2026-11-02')).toBe(
+      'on or before 2 Nov 2026',
+    );
+  });
+
+  it('lists items in a date range without search text', () => {
+    const html = render({
+      receivedFrom: '2026-11-02',
+      receivedTo: '2026-11-02',
+      matches: [items[1]],
+    });
+
+    expect(html).toContain('aria-label="Held items received on 2 Nov 2026"');
+    expect(html).toContain('1 held item received on 2 Nov 2026');
+    expect(html).toContain('Brown wallet');
+    expect(html).not.toContain('Blue umbrella');
+  });
+
+  it('names both the text and the range in the count', () => {
+    const html = render({
+      query: 'wallet',
+      receivedFrom: '2026-11-01',
+      matches: [items[1]],
+    });
+
+    expect(html).toContain(
+      '1 held item matching “wallet” received on or after 1 Nov 2026',
+    );
+  });
+
+  it('shows a no-match state when the range excludes every held item', () => {
+    const datesOnly = render({ receivedTo: '2026-10-01', matches: [] });
+    expect(datesOnly).toContain('No matches found');
+    expect(datesOnly).toContain(
+      'No held item was received on or before 1 Oct 2026.',
+    );
+    expect(datesOnly).not.toContain('No items held right now');
+
+    const withText = render({
+      query: 'wallet',
+      receivedFrom: '2026-11-03',
+      matches: [],
+    });
+    expect(withText).toContain(
+      'No held item matching “wallet” was received on or after 3 Nov 2026.',
+    );
+  });
+
+  it('keeps the empty-office state when only dates are set', () => {
+    const html = render({
+      items: [],
+      matches: [],
+      receivedFrom: '2026-11-01',
+    });
+
+    expect(html).toContain('No items held right now');
+    expect(html).not.toContain('No matches found');
+  });
+
+  it('keeps loading distinct from no-match while dates are set', () => {
+    const html = render({
+      items: null,
+      matches: [],
+      loading: true,
+      receivedFrom: '2026-11-01',
+    });
+
+    expect(html).toContain('Loading held items');
+    expect(html).not.toContain('No matches found');
+    expect(html).not.toContain('No items held right now');
   });
 });

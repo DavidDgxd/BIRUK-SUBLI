@@ -13,8 +13,10 @@ import {
   filterHeldItems,
   isLostReportCode,
   listHeldItems,
+  receivedRangeError,
 } from '../lib/staffItems.js';
 import { staffLookupLostReport } from '../lib/lostReport.js';
+import { manilaToday } from '../lib/cashReward.js';
 
 /*
  * Items held by the signed-in office (US-31), mounted at /staff/items.
@@ -24,6 +26,10 @@ import { staffLookupLostReport } from '../lib/lostReport.js';
  * search box that filters those held items in place and, when the query looks
  * like a lost-report reference code, looks the report up through the existing
  * staff RPC. The list itself stays scoped to the office session.
+ *
+ * #239 adds "Received from" / "Received to" dates beside the search. Like the
+ * text, they narrow the already loaded list as soon as they change, and they
+ * live in page state rather than the URL, matching the search box.
  */
 export default function StaffItems() {
   const headingRef = useRef(null);
@@ -31,6 +37,11 @@ export default function StaffItems() {
   const { office } = useStaffAuth();
   const searchId = useId();
   const searchHintId = useId();
+  const fromRef = useRef(null);
+  const fromId = useId();
+  const toId = useId();
+  const datesHintId = useId();
+  const datesErrorId = useId();
 
   const [items, setItems] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -44,6 +55,8 @@ export default function StaffItems() {
   const [lostError, setLostError] = useState('');
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const [closePrefill, setClosePrefill] = useState(null);
+  const [receivedFrom, setReceivedFrom] = useState('');
+  const [receivedTo, setReceivedTo] = useState('');
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -136,10 +149,33 @@ export default function StaffItems() {
   }, [debouncedQuery, lookupAttempt]);
 
   const cleanQuery = query.trim();
-  const heldMatches = useMemo(
-    () => filterHeldItems(items, cleanQuery),
-    [items, cleanQuery],
+  const today = manilaToday();
+  const rangeError = receivedRangeError(
+    { from: receivedFrom, to: receivedTo },
+    today,
   );
+  // An invalid pair is shown as an error and not applied, so the list never
+  // silently narrows to an impossible range.
+  const appliedFrom = rangeError ? '' : receivedFrom;
+  const appliedTo = rangeError ? '' : receivedTo;
+  const heldMatches = useMemo(
+    () =>
+      filterHeldItems(items, cleanQuery, { from: appliedFrom, to: appliedTo }),
+    [items, cleanQuery, appliedFrom, appliedTo],
+  );
+  const hasDates = Boolean(receivedFrom || receivedTo);
+  // Only the field the error is about is marked and described by it. A
+  // reversed range is reported on "Received to", which its message names.
+  const errorField =
+    rangeError?.field === 'range' ? 'to' : (rangeError?.field ?? null);
+  const fromInvalid = errorField === 'from';
+  const toInvalid = errorField === 'to';
+  const fromDescribedBy = fromInvalid
+    ? `${datesHintId} ${datesErrorId}`
+    : datesHintId;
+  const toDescribedBy = toInvalid
+    ? `${datesHintId} ${datesErrorId}`
+    : datesHintId;
   const lostCode =
     isLostReportCode(cleanQuery) && lostLookupCode === cleanQuery;
   const loading = Boolean(office) && items === null;
@@ -147,6 +183,12 @@ export default function StaffItems() {
   function clearSearch() {
     setQuery('');
     searchRef.current?.focus();
+  }
+
+  function clearDates() {
+    setReceivedFrom('');
+    setReceivedTo('');
+    fromRef.current?.focus();
   }
 
   function openClosePanel(refCode) {
@@ -233,6 +275,68 @@ export default function StaffItems() {
                   Filters held items by title, category or reference code.
                   Enter a complete LR- code to look up a lost report.
                 </p>
+
+                <div className="staff-search__dates">
+                  <div className="field">
+                    <label className="field__label" htmlFor={fromId}>
+                      Received from
+                    </label>
+                    <input
+                      id={fromId}
+                      ref={fromRef}
+                      className="field__control"
+                      type="date"
+                      value={receivedFrom}
+                      max={today}
+                      aria-invalid={fromInvalid || undefined}
+                      aria-describedby={fromDescribedBy}
+                      onChange={(event) => setReceivedFrom(event.target.value)}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label className="field__label" htmlFor={toId}>
+                      Received to
+                    </label>
+                    <input
+                      id={toId}
+                      className="field__control"
+                      type="date"
+                      value={receivedTo}
+                      min={receivedFrom || undefined}
+                      max={today}
+                      aria-invalid={toInvalid || undefined}
+                      aria-describedby={toDescribedBy}
+                      onChange={(event) => setReceivedTo(event.target.value)}
+                    />
+                  </div>
+
+                  <div className="staff-search__date-actions">
+                    <button
+                      type="button"
+                      className="btn btn--quiet"
+                      onClick={clearDates}
+                      disabled={!hasDates}
+                    >
+                      <Icon name="close" size={17} />
+                      Clear dates
+                    </button>
+                  </div>
+                </div>
+
+                <p className="field__hint" id={datesHintId}>
+                  Dates are when the item was received at your counter, by the
+                  Asia/Manila calendar. Both ends are included.
+                </p>
+
+                <div aria-live="polite">
+                  {rangeError && (
+                    <p className="form-error" id={datesErrorId}>
+                      <Icon name="error" size={18} />
+                      {rangeError.message}
+                    </p>
+                  )}
+                </div>
               </form>
 
               <StaffSearchResults
@@ -240,6 +344,8 @@ export default function StaffItems() {
                 items={items}
                 matches={heldMatches}
                 query={cleanQuery}
+                receivedFrom={appliedFrom}
+                receivedTo={appliedTo}
                 loading={loading}
                 loadError={loadError}
                 lostCode={lostCode}
