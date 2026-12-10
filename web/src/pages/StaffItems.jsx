@@ -164,9 +164,16 @@ export default function StaffItems() {
     [items, cleanQuery, appliedFrom, appliedTo],
   );
   const hasDates = Boolean(receivedFrom || receivedTo);
-  const fromInvalid = rangeError?.field === 'from' || rangeError?.field === 'range';
-  const toInvalid = rangeError?.field === 'to' || rangeError?.field === 'range';
-  const datesDescribedBy = rangeError
+  // Only the field the error is about is marked and described by it. A
+  // reversed range is reported on "Received to", which its message names.
+  const errorField =
+    rangeError?.field === 'range' ? 'to' : (rangeError?.field ?? null);
+  const fromInvalid = errorField === 'from';
+  const toInvalid = errorField === 'to';
+  const fromDescribedBy = fromInvalid
+    ? `${datesHintId} ${datesErrorId}`
+    : datesHintId;
+  const toDescribedBy = toInvalid
     ? `${datesHintId} ${datesErrorId}`
     : datesHintId;
   const lostCode =
@@ -282,7 +289,7 @@ export default function StaffItems() {
                       value={receivedFrom}
                       max={today}
                       aria-invalid={fromInvalid || undefined}
-                      aria-describedby={datesDescribedBy}
+                      aria-describedby={fromDescribedBy}
                       onChange={(event) => setReceivedFrom(event.target.value)}
                     />
                   </div>
@@ -299,7 +306,7 @@ export default function StaffItems() {
                       min={receivedFrom || undefined}
                       max={today}
                       aria-invalid={toInvalid || undefined}
-                      aria-describedby={datesDescribedBy}
+                      aria-describedby={toDescribedBy}
                       onChange={(event) => setReceivedTo(event.target.value)}
                     />
                   </div>

@@ -168,10 +168,16 @@ test.describe('staff dashboard received-date filter (#239)', () => {
     await expect(error).toHaveText(
       'The “Received to” date must be on or after “Received from”.',
     );
-    await expect(ui.from).toHaveAttribute('aria-invalid', 'true');
+    // Only "Received to", the field the message is about, is marked and
+    // described by the error.
     await expect(ui.to).toHaveAttribute('aria-invalid', 'true');
+    await expect(ui.from).not.toHaveAttribute('aria-invalid', 'true');
     const errorId = await error.getAttribute('id');
     await expect(ui.to).toHaveAttribute(
+      'aria-describedby',
+      new RegExp(`\\b${errorId}\\b`),
+    );
+    await expect(ui.from).not.toHaveAttribute(
       'aria-describedby',
       new RegExp(`\\b${errorId}\\b`),
     );
@@ -195,6 +201,12 @@ test.describe('staff dashboard received-date filter (#239)', () => {
     );
     await expect(ui.from).toHaveAttribute('aria-invalid', 'true');
     await expect(ui.to).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(ui.from).toHaveAccessibleDescription(
+      /cannot be in the future/,
+    );
+    await expect(ui.to).not.toHaveAccessibleDescription(
+      /cannot be in the future/,
+    );
 
     await ui.clear.click();
     await expect(error).toHaveCount(0);
