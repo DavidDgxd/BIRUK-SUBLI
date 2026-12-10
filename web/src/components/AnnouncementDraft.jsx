@@ -46,15 +46,27 @@ const buildFor = (item, caption) => {
  * cash amounts and finder/claimant fields are never passed to the generator.
  * Cash and Documents / IDs photos are never previewed, copied or captioned,
  * matching public browse and search (#106). */
+const CAPTION_OUTCOMES = new Set([
+  'accepted',
+  'edited',
+  'dismissed',
+  'unavailable',
+]);
+
 export default function AnnouncementDraft({ item }) {
   const {
     title, category, aiCaption, aiCaptionTl, officeName, counterHours, isCash,
+    captionOutcome,
   } = item ?? {};
   const hidePhoto = hidesAnnouncementPhoto({ category, isCash });
   const imageUrl = hidePhoto ? null : item?.imageUrl;
   const photoFile = hidePhoto ? null : item?.photoFile;
   const photoUrl = hidePhoto ? null : item?.photoUrl;
   const safeTitle = sanitizeAnnouncementText(title, { maxLength: 120 });
+  // Intake reports what happened to its caption (#230). With an outcome the
+  // draft is built from staff input and any accepted caption right away —
+  // it must never caption the photo again, or a dismissed caption returns.
+  const hasCaptionOutcome = CAPTION_OUTCOMES.has(captionOutcome);
   const englishId = useId();
   const filipinoId = useId();
   const hintId = useId();
@@ -62,11 +74,15 @@ export default function AnnouncementDraft({ item }) {
   const englishRef = useRef(null);
   const filipinoRef = useRef(null);
   const [draft, setDraft] = useState(() =>
-    (aiCaption && aiCaptionTl) || !(photoFile || photoUrl)
+    hasCaptionOutcome || (aiCaption && aiCaptionTl) || !(photoFile || photoUrl)
       ? buildFor(item ?? {})
       : { phase: 'loading', en: '', tl: '' },
   );
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(() =>
+    captionOutcome === 'unavailable' && !hidePhoto && (photoFile || photoUrl)
+      ? CAPTION_WARNING
+      : '',
+  );
   const [copyState, setCopyState] = useState('idle');
   const [photoBlob, setPhotoBlob] = useState(null);
   const copying = copyState.endsWith('-copying');
@@ -92,6 +108,7 @@ export default function AnnouncementDraft({ item }) {
   }, [imageUrl]);
 
   useEffect(() => {
+    if (hasCaptionOutcome) return undefined;
     const source = captionSource({ file: photoFile, url: photoUrl });
     if ((aiCaption && aiCaptionTl) || !source) return undefined;
 
@@ -118,7 +135,7 @@ export default function AnnouncementDraft({ item }) {
       });
 
     return () => controller.abort();
-  }, [aiCaption, aiCaptionTl, category, counterHours, isCash, officeName, photoFile, photoUrl, title]);
+  }, [aiCaption, aiCaptionTl, hasCaptionOutcome, category, counterHours, isCash, officeName, photoFile, photoUrl, title]);
 
   function editVersion(language, value) {
     setDraft((current) => updateAnnouncementDraft(current, language, value));

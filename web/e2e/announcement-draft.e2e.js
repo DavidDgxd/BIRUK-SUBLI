@@ -17,13 +17,15 @@ test.use({ signedInAs: 'office' });
 test('drafts, edits and copies a public announcement without private notes', async ({
   page,
 }) => {
-  await page.route('**/caption/image', (route) =>
-    route.fulfill({
+  const captionRequests = [];
+  await page.route('**/caption/image', (route) => {
+    captionRequests.push(route.request().url());
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ caption: CAPTION }),
-    }),
-  );
+    });
+  });
   await page.route('**/rest/v1/rpc/submit_staff_custody', (route) =>
     route.fulfill({
       status: 200,
@@ -77,7 +79,11 @@ test('drafts, edits and copies a public announcement without private notes', asy
   );
 
   const draft = await textarea.inputValue();
-  expect(draft).toContain(CAPTION);
+  // The staffer typed their own name and never accepted the suggestion, so
+  // the draft is built from staff input only (#230) — and exactly one
+  // caption request was sent for the item (the intake suggestion).
+  expect(draft).not.toContain(CAPTION);
+  expect(captionRequests).toHaveLength(1);
   expect(draft).not.toMatch(/BS-0123|991287|bus card|PHP 500/);
 
   const readClipboard = () => page.evaluate(() =>
@@ -228,4 +234,102 @@ test('posts Documents / IDs without the photo, title or caption (#106)', async (
   // Let any caption request the draft would have started reach the route.
   await page.waitForLoadState('networkidle');
   expect(captioned).toHaveLength(intakeCaptions);
+});
+
+test('a dismissed caption never reaches the announcement draft (#230)', async ({
+  page,
+}) => {
+  const captionRequests = [];
+  await page.route('**/caption/image', (route) => {
+    captionRequests.push(route.request().url());
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ caption: CAPTION }),
+    });
+  });
+  await page.route('**/rest/v1/rpc/submit_staff_custody', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { ref_code: 'BS-0125', item_id: 'e2e-item-dismissed-caption' },
+      ]),
+    }),
+  );
+  await openRoute(page, '/staff/intake');
+  await page.locator('form input[type=file]').setInputFiles({
+    name: 'wallet.png',
+    mimeType: 'image/png',
+    buffer: PNG_1PX,
+  });
+  await expect(page.getByText(CAPTION)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await page.getByLabel('Item Name').fill('Maya wallet with strap');
+  await page.getByLabel('Category').selectOption('Bags & Wallets');
+  await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page
+    .getByLabel('Private verification notes')
+    .fill('Blue lining, card slot in front.');
+  await page.getByRole('button', { name: 'Take into custody' }).click();
+
+  const draft = page.getByRole('region', { name: 'Announcement draft' });
+  await expect(draft.getByLabel('English announcement')).toHaveValue(
+    /Maya wallet with strap/,
+  );
+  await expect(draft.getByLabel('English announcement')).not.toHaveValue(
+    /wooden table/,
+  );
+  await expect(draft.getByLabel('Filipino announcement')).not.toHaveValue(
+    /wooden table/,
+  );
+  // Let any caption request the draft would have started reach the route.
+  await page.waitForLoadState('networkidle');
+  expect(captionRequests).toHaveLength(1);
+});
+
+test('an accepted caption is reused by the announcement draft (#230)', async ({
+  page,
+}) => {
+  const captionRequests = [];
+  await page.route('**/caption/image', (route) => {
+    captionRequests.push(route.request().url());
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ caption: CAPTION }),
+    });
+  });
+  await page.route('**/rest/v1/rpc/submit_staff_custody', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { ref_code: 'BS-0126', item_id: 'e2e-item-accepted-caption' },
+      ]),
+    }),
+  );
+  await openRoute(page, '/staff/intake');
+  await page.locator('form input[type=file]').setInputFiles({
+    name: 'wallet.png',
+    mimeType: 'image/png',
+    buffer: PNG_1PX,
+  });
+  await expect(page.getByText(CAPTION)).toBeVisible();
+  await page.getByRole('button', { name: 'Use this description' }).click();
+
+  await page.getByLabel('Category').selectOption('Bags & Wallets');
+  await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page
+    .getByLabel('Private verification notes')
+    .fill('Blue lining, card slot in front.');
+  await page.getByRole('button', { name: 'Take into custody' }).click();
+
+  const draft = page.getByRole('region', { name: 'Announcement draft' });
+  await expect(draft.getByLabel('English announcement')).toHaveValue(
+    new RegExp(CAPTION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  );
+  await page.waitForLoadState('networkidle');
+  expect(captionRequests).toHaveLength(1);
 });

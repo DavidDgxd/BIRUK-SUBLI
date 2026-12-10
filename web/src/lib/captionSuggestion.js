@@ -50,3 +50,32 @@ export function captionForSubmission(suggestion, accepted) {
   if (!accepted || suggestion?.status !== 'ready') return null;
   return suggestion.fullText || suggestion.text || null;
 }
+
+/**
+ * The caption outcome carried from intake to the announcement draft (#230).
+ *
+ * - `accepted`: the suggestion became the Item Name as offered.
+ * - `edited`: accepted, then the staffer edited the Item Name. The accepted
+ *   caption still reaches the draft; the edited name heads it.
+ * - `dismissed`: the staffer dismissed the suggestion, or ignored a ready
+ *   one and typed their own name. The draft is built from staff input only
+ *   and must not caption the photo again.
+ * - `unavailable`: no ready caption exists (the request failed or is still
+ *   pending at submit). The draft uses staff input only, without a second
+ *   caption request for the same photo.
+ */
+export function captionOutcomeFor({
+  suggestion,
+  accepted = false,
+  dismissed = false,
+  title = '',
+} = {}) {
+  if (dismissed) return 'dismissed';
+  if (accepted && suggestion?.status === 'ready') {
+    return String(title ?? '').trim() === String(suggestion.text ?? '').trim()
+      ? 'accepted'
+      : 'edited';
+  }
+  if (suggestion?.status === 'ready') return 'dismissed';
+  return 'unavailable';
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   captionForSubmission,
+  captionOutcomeFor,
   captionSource,
   shouldApplyCaption,
   truncateAtWordBoundary,
@@ -101,5 +102,41 @@ describe('captionForSubmission', () => {
   it('does not submit after the photo is removed', () => {
     expect(captionForSubmission(null, false)).toBeNull();
     expect(captionForSubmission({ status: 'loading' }, true)).toBeNull();
+  });
+});
+
+describe('captionOutcomeFor (#230)', () => {
+  const ready = { status: 'ready', text: 'A black umbrella.' };
+
+  it('reports accepted when the name still holds the suggestion', () => {
+    expect(
+      captionOutcomeFor({ suggestion: ready, accepted: true, title: 'A black umbrella.' }),
+    ).toBe('accepted');
+  });
+
+  it('reports edited when an accepted name was changed', () => {
+    expect(
+      captionOutcomeFor({ suggestion: ready, accepted: true, title: 'Black umbrella, torn strap' }),
+    ).toBe('edited');
+  });
+
+  it('reports dismissed, overriding an accepted flag', () => {
+    expect(
+      captionOutcomeFor({ suggestion: ready, accepted: true, dismissed: true, title: 'Black umbrella' }),
+    ).toBe('dismissed');
+    expect(captionOutcomeFor({ suggestion: null, dismissed: true })).toBe('dismissed');
+  });
+
+  it('treats a ready suggestion that was ignored as dismissed for the draft', () => {
+    expect(
+      captionOutcomeFor({ suggestion: ready, accepted: false, title: 'Brown leather wallet' }),
+    ).toBe('dismissed');
+  });
+
+  it('reports unavailable when no ready caption exists', () => {
+    expect(captionOutcomeFor({ suggestion: { status: 'error' } })).toBe('unavailable');
+    expect(captionOutcomeFor({ suggestion: { status: 'loading' } })).toBe('unavailable');
+    expect(captionOutcomeFor({ suggestion: null })).toBe('unavailable');
+    expect(captionOutcomeFor()).toBe('unavailable');
   });
 });
