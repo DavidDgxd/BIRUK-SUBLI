@@ -20,7 +20,8 @@ export const isCashItem = ({ category, isCash } = {}) =>
  * held, so the card itself reveals nothing.
  */
 const CASH_QUERY_WORDS = new Set([
-  'cash', 'money', 'pera', 'perang', 'barya', 'coin', 'coins', 'peso', 'pesos', 'piso',
+  'cash', 'money', 'pera', 'perang', 'salapi', 'kuwarta', 'kwarta', 'kuarta',
+  'barya', 'coin', 'coins', 'peso', 'pesos', 'piso',
 ]);
 
 /** True when a typed search is about lost money. */

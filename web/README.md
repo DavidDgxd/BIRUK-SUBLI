@@ -130,7 +130,7 @@ or a status change mid-query cannot surface an item that is already gone.
 (by `is_cash` or the Cash category), so no result, page or count shows whether
 any cash is held. `searchItems.js` and `publicItems.js` drop cash again in case a
 stale RPC returns it. A search containing a money word (`isCashQuery()` in
-`src/lib/publicMasking.js`: cash, money, pera, barya, coins, pesos and similar)
+`src/lib/publicMasking.js`: cash, money, pera, salapi, kuarta, barya, coins, pesos and similar)
 shows one **Lost money?** card linking to `/offices`, whether or not any cash is
 held, so the card reveals nothing. Documents / IDs are still listed, masked.
 `get_item_public` still returns masked cash, because staff open cash items on the

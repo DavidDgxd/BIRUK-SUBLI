@@ -3,7 +3,7 @@ import { isCashQuery } from './publicMasking.js';
 
 describe('isCashQuery (#237)', () => {
   it('recognises English and Filipino money words in any position or case', () => {
-    for (const text of ['cash', 'lost money', 'Nawala ang PERA ko', 'barya sa jeep', '500 pesos', 'coin purse', 'Cash!', 'perang papel']) {
+    for (const text of ['cash', 'lost money', 'Nawala ang PERA ko', 'barya sa jeep', '500 pesos', 'coin purse', 'Cash!', 'perang papel', 'nawalang salapi', 'kuarta', 'Kwarta ko']) {
       expect(isCashQuery(text)).toBe(true);
     }
   });
