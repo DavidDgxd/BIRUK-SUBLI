@@ -319,6 +319,27 @@ describe('Cash and Documents / IDs announcements (#106)', () => {
     expect(html).toContain('Brown leather wallet');
   });
 
+  it('notes a still-pending caption without the failure warning (#252 review)', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { default: AnnouncementDraft } = await import('../components/AnnouncementDraft.jsx');
+    const html = renderToStaticMarkup(createElement(AnnouncementDraft, {
+      item: {
+        ...ITEM,
+        aiCaption: null,
+        aiCaptionTl: null,
+        captionOutcome: 'pending',
+        photoFile: new Blob(['photo'], { type: 'image/png' }),
+        photoUrl: 'https://example.test/wallet.jpg',
+      },
+    }));
+
+    expect(html).not.toContain('Drafting the announcement');
+    expect(html).toContain('still being read');
+    expect(html).not.toContain('could not read the photo');
+    expect(html).toContain('Brown leather wallet');
+  });
+
   it('reuses an accepted caption without a Filipino one, no loading (#230)', async () => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');

@@ -401,9 +401,11 @@ export default function StaffIntakeForm({
 
     const controller = new AbortController();
     controllerRef.current = controller;
+    // Auto-filled and kept unchanged also counts as accepted, so the full
+    // caption reaches the draft instead of only the shortened Item Name.
     const acceptedCaption = captionForSubmission(
       captionSuggestion,
-      captionAccepted,
+      captionAccepted || suggestionApplied,
     );
     const captionOutcome = captionOutcomeFor({
       suggestion: captionSuggestion,

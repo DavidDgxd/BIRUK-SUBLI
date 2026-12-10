@@ -38,9 +38,11 @@ export function truncateAtWordBoundary(text, maxLength) {
 }
 
 /**
- * The caption saved with the item. Only an explicitly accepted, ready
- * suggestion qualifies; ignoring, dismissing or removing the photo leaves it
- * null even if the suggested text was auto-filled into the Item Name.
+ * The caption saved with the item. Only an accepted, ready suggestion
+ * qualifies; dismissing it, editing a different name over it or removing the
+ * photo leaves it null. Callers pass the auto-filled-and-kept case
+ * (`suggestionApplied`) as accepted too, so its full text still reaches the
+ * announcement draft (#252 review).
  *
  * `fullText` is the untruncated caption, kept separate from `text` (which is
  * capped for the Item Name input) so a long caption still reaches
@@ -54,15 +56,18 @@ export function captionForSubmission(suggestion, accepted) {
 /**
  * The caption outcome carried from intake to the announcement draft (#230).
  *
- * - `accepted`: the suggestion became the Item Name as offered.
+ * - `accepted`: the suggestion became the Item Name as offered — either the
+ *   staffer pressed "Use this description", or the caption auto-filled the
+ *   empty name and the staffer kept it unchanged.
  * - `edited`: accepted, then the staffer edited the Item Name. The accepted
  *   caption still reaches the draft; the edited name heads it.
- * - `dismissed`: the staffer dismissed the suggestion, or ignored a ready
- *   one and typed their own name. The draft is built from staff input only
- *   and must not caption the photo again.
- * - `unavailable`: no ready caption exists (the request failed or is still
- *   pending at submit). The draft uses staff input only, without a second
- *   caption request for the same photo.
+ * - `dismissed`: the staffer dismissed the suggestion, or left a ready one
+ *   unused by typing/editing a different name. The draft is built from
+ *   staff input only and must not caption the photo again.
+ * - `unavailable`: the caption request failed. The draft uses staff input
+ *   only, without a second caption request for the same photo.
+ * - `pending`: the caption request was still in flight at submit. Same
+ *   staff-input-only draft, but no failure warning — it was just slow.
  */
 export function captionOutcomeFor({
   suggestion,
@@ -76,6 +81,13 @@ export function captionOutcomeFor({
       ? 'accepted'
       : 'edited';
   }
-  if (suggestion?.status === 'ready') return 'dismissed';
+  if (suggestion?.status === 'ready') {
+    // Auto-filled and kept unchanged counts as accepted, so the full caption
+    // reaches the draft instead of only the shortened Item Name (#252 review).
+    return String(title ?? '').trim() === String(suggestion.text ?? '').trim()
+      ? 'accepted'
+      : 'dismissed';
+  }
+  if (suggestion?.status === 'loading') return 'pending';
   return 'unavailable';
 }

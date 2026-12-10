@@ -15,6 +15,8 @@ import {
 
 const CAPTION_WARNING =
   'We could not read the photo. The draft uses the item name only. Add any public details you want to include.';
+const CAPTION_PENDING_NOTICE =
+  'The photo description was still being read, so the draft uses the item name only.';
 
 /* Facebook only accepts PNG from a paste, so the preview photo is re-encoded
  * once up front instead of at click time. */
@@ -51,6 +53,7 @@ const CAPTION_OUTCOMES = new Set([
   'edited',
   'dismissed',
   'unavailable',
+  'pending',
 ]);
 
 export default function AnnouncementDraft({ item }) {
@@ -78,11 +81,12 @@ export default function AnnouncementDraft({ item }) {
       ? buildFor(item ?? {})
       : { phase: 'loading', en: '', tl: '' },
   );
-  const [notice, setNotice] = useState(() =>
-    captionOutcome === 'unavailable' && !hidePhoto && (photoFile || photoUrl)
-      ? CAPTION_WARNING
-      : '',
-  );
+  const [notice, setNotice] = useState(() => {
+    if (hidePhoto || !(photoFile || photoUrl)) return '';
+    if (captionOutcome === 'unavailable') return CAPTION_WARNING;
+    if (captionOutcome === 'pending') return CAPTION_PENDING_NOTICE;
+    return '';
+  });
   const [copyState, setCopyState] = useState('idle');
   const [photoBlob, setPhotoBlob] = useState(null);
   const copying = copyState.endsWith('-copying');

@@ -127,16 +127,25 @@ describe('captionOutcomeFor (#230)', () => {
     expect(captionOutcomeFor({ suggestion: null, dismissed: true })).toBe('dismissed');
   });
 
-  it('treats a ready suggestion that was ignored as dismissed for the draft', () => {
+  it('treats a ready suggestion left unused for another name as dismissed', () => {
     expect(
       captionOutcomeFor({ suggestion: ready, accepted: false, title: 'Brown leather wallet' }),
     ).toBe('dismissed');
   });
 
-  it('reports unavailable when no ready caption exists', () => {
+  it('treats an auto-filled name kept unchanged as accepted (#252 review)', () => {
+    expect(
+      captionOutcomeFor({ suggestion: ready, accepted: false, title: 'A black umbrella.' }),
+    ).toBe('accepted');
+  });
+
+  it('reports unavailable when the caption request failed', () => {
     expect(captionOutcomeFor({ suggestion: { status: 'error' } })).toBe('unavailable');
-    expect(captionOutcomeFor({ suggestion: { status: 'loading' } })).toBe('unavailable');
     expect(captionOutcomeFor({ suggestion: null })).toBe('unavailable');
     expect(captionOutcomeFor()).toBe('unavailable');
+  });
+
+  it('reports pending while the caption request is still in flight', () => {
+    expect(captionOutcomeFor({ suggestion: { status: 'loading' } })).toBe('pending');
   });
 });

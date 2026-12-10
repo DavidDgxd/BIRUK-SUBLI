@@ -333,3 +333,54 @@ test('an accepted caption is reused by the announcement draft (#230)', async ({
   await page.waitForLoadState('networkidle');
   expect(captionRequests).toHaveLength(1);
 });
+
+test('keeps the full caption when the auto-filled name is kept (#252 review)', async ({
+  page,
+}) => {
+  const captionRequests = [];
+  const submits = [];
+  await page.route('**/caption/image', (route) => {
+    captionRequests.push(route.request().url());
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ caption: CAPTION }),
+    });
+  });
+  await page.route('**/rest/v1/rpc/submit_staff_custody', (route) => {
+    submits.push(route.request().postDataJSON());
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { ref_code: 'BS-0127', item_id: 'e2e-item-autofilled-caption' },
+      ]),
+    });
+  });
+  await openRoute(page, '/staff/intake');
+  await page.locator('form input[type=file]').setInputFiles({
+    name: 'wallet.png',
+    mimeType: 'image/png',
+    buffer: PNG_1PX,
+  });
+
+  // The caption auto-fills the empty Item Name; staff keep it as-is without
+  // pressing "Use this description".
+  await expect(page.getByLabel('Item Name')).toHaveValue(CAPTION);
+
+  await page.getByLabel('Category').selectOption('Bags & Wallets');
+  await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page
+    .getByLabel('Private verification notes')
+    .fill('Blue lining, card slot in front.');
+  await page.getByRole('button', { name: 'Take into custody' }).click();
+
+  const draft = page.getByRole('region', { name: 'Announcement draft' });
+  await expect(draft.getByLabel('English announcement')).toHaveValue(
+    new RegExp(CAPTION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  );
+  await page.waitForLoadState('networkidle');
+  expect(captionRequests).toHaveLength(1);
+  expect(submits).toHaveLength(1);
+  expect(submits[0].p_ai_caption).toBe(CAPTION);
+});
