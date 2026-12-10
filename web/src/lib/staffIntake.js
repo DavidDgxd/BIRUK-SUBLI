@@ -9,6 +9,10 @@ import {
 } from './aiService.js';
 import { combineEmbeddings } from './searchItems.js';
 import { isCashCategory, normalizeCategory } from './categories.js';
+import {
+  CONTACT_FORMAT_MESSAGE,
+  isValidContact,
+} from './contactFormat.js';
 import { uploadItemImage } from './storage.js';
 
 /*
@@ -66,6 +70,9 @@ export function validateCashFinderDetails({
   }
   if (!String(finderContact ?? '').trim()) {
     errors.finderContact = CASH_FINDER_MESSAGES.finderContact;
+  } else if (!isValidContact(finderContact)) {
+    // Also covers a contact pre-filled from a public report (#231).
+    errors.finderContact = CONTACT_FORMAT_MESSAGE;
   }
   return errors;
 }

@@ -2590,6 +2590,33 @@ on public.dismissed_matches for all to authenticated using (true);
 
 
 -- ============================================================================
+-- 9b. CONTACT FORMAT HELPER (issue #231)
+--
+-- One rule for every contact the forms save: a valid email address or a
+-- Philippine mobile number (09XXXXXXXXX or +639XXXXXXXXX, spaces and dashes
+-- allowed). Mirrors web/src/lib/contactFormat.js. Internal only: the save
+-- RPCs are SECURITY DEFINER and reach it as their owner, so client roles get
+-- no EXECUTE grant. Existing rows are never re-checked; only the save RPCs
+-- below apply the rule to new writes.
+-- ============================================================================
+create or replace function public.is_valid_contact(p_contact text)
+returns boolean
+language sql
+immutable
+set search_path = public
+as $$
+    select p_contact is not null and (
+        btrim(p_contact) ~ '^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$'
+        or replace(replace(btrim(p_contact), ' ', ''), '-', '')
+            ~ '^(\+639[0-9]{9}|09[0-9]{9})$'
+    );
+$$;
+
+revoke all on function public.is_valid_contact(text)
+    from public, anon, authenticated, service_role;
+
+
+-- ============================================================================
 -- 10. PUBLIC LOST-REPORT SUBMISSION RPC
 --
 -- Why this exists: lost_reports has an INSERT policy for `anon` but no SELECT
@@ -2631,6 +2658,11 @@ begin
     end if;
     if p_date_lost < (now() at time zone 'Asia/Manila')::date - 30 then
         raise exception 'The date cannot be more than 30 days ago.' using errcode = '22023';
+    end if;
+    if p_contact_info is not null and btrim(p_contact_info) <> ''
+        and not public.is_valid_contact(p_contact_info) then
+        raise exception 'Enter a valid email address or mobile number.'
+            using errcode = '22023';
     end if;
     if p_embedding is null then
         raise exception 'An embedding is required.' using errcode = '22023';
@@ -2819,6 +2851,11 @@ begin
     if p_image_url is null or btrim(p_image_url) = '' then
         raise exception 'A photo is required.' using errcode = '22023';
     end if;
+    if p_finder_contact is not null and btrim(p_finder_contact) <> ''
+        and not public.is_valid_contact(p_finder_contact) then
+        raise exception 'Enter a valid email address or mobile number.'
+            using errcode = '22023';
+    end if;
 
     insert into public.found_reports
         (short_note, found_location, found_date, image_url, finder_contact, embedding)
@@ -2972,6 +3009,11 @@ begin
     end if;
     if p_date_received > (now() at time zone 'Asia/Manila')::date then
         raise exception 'The receipt date cannot be in the future.'
+            using errcode = '22023';
+    end if;
+    if p_finder_contact is not null and btrim(p_finder_contact) <> ''
+        and not public.is_valid_contact(p_finder_contact) then
+        raise exception 'Enter a valid email address or mobile number.'
             using errcode = '22023';
     end if;
 
