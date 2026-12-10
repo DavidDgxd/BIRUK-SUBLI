@@ -84,6 +84,18 @@ export default function SearchResults({ browse = false }) {
   const hasQuery = Boolean(q || photo);
   const hasFilters = Boolean(office || dateFrom || dateTo);
 
+  // `?color=` was retired in #228. Drop it from old shared links so the search
+  // bar and filters, which copy the current params forward, don't keep it.
+  useEffect(() => {
+    if (!params.has('color')) return;
+    const nextParams = new URLSearchParams(params);
+    nextParams.delete('color');
+    navigate(
+      { pathname: browse ? '/browse' : '/search', search: nextParams.toString() },
+      { replace: true, state: locationState },
+    );
+  }, [params, browse, navigate, locationState]);
+
   const [attempt, setAttempt] = useState(0);
   const [outcome, setOutcome] = useState(null); // { key, best, possible, state, expandedText, additions } or { key, error }
   const [officeOptions, setOfficeOptions] = useState(null);
