@@ -15,6 +15,7 @@ const baseRelease = {
   officeId: ' UB_SECURITY ',
   claimantName: '  Maria Santos  ',
   claimantIdRef: ' UMID-4921 ',
+  releasedByName: '  Juan Dela Cruz  ',
   releaseNotes: '  Authorization letter on file.  ',
   signal: new AbortController().signal,
 };
@@ -37,6 +38,7 @@ describe('releaseItemAtCounter', () => {
       p_releasing_office_id: 'UB_SECURITY',
       p_claimant_name: 'Maria Santos',
       p_claimant_id_ref: 'UMID-4921',
+      p_released_by_name: 'Juan Dela Cruz',
       p_release_notes: 'Authorization letter on file.',
       p_cancel_reason: null,
       p_one_tenth_reward_receipt_no: null,
@@ -48,10 +50,23 @@ describe('releaseItemAtCounter', () => {
     ['releasing office', { officeId: '' }],
     ['claimant name', { claimantName: '   ' }],
     ['ID reference', { claimantIdRef: '' }],
+    ['released-by name', { releasedByName: '   ' }],
   ])('rejects a blank %s before calling the RPC', async (_label, change) => {
     await expect(
       releaseItemAtCounter({ ...baseRelease, ...change }),
     ).rejects.toMatchObject({ name: 'ItemReleaseError', code: 'validation' });
+
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('rejects a released-by name over 80 characters before the RPC', async () => {
+    await expect(
+      releaseItemAtCounter({ ...baseRelease, releasedByName: 'x'.repeat(81) }),
+    ).rejects.toMatchObject({
+      name: 'ItemReleaseError',
+      code: 'validation',
+      message: 'Your name must be 80 characters or fewer.',
+    });
 
     expect(rpc).not.toHaveBeenCalled();
   });

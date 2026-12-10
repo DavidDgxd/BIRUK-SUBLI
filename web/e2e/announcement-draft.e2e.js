@@ -52,6 +52,7 @@ test('drafts, edits and copies a public announcement without private notes', asy
   await page.getByLabel('Item Name').fill('Brown leather wallet');
   await page.getByLabel('Category').selectOption('Bags & Wallets');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   await page
     .getByLabel('Private verification notes')
     .fill('Serial 991287 on the inner flap. Contains a bus card and PHP 500.');
@@ -157,6 +158,7 @@ test('copies the photo separately as a PNG for Facebook', async ({ page }) => {
   await page.getByLabel('Item Name').fill('Brown leather wallet');
   await page.getByLabel('Category').selectOption('Bags & Wallets');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   // #212: the caption fills Item Name only, so the notes are typed.
   await page
     .getByLabel('Private verification notes')
@@ -215,6 +217,7 @@ test('posts Documents / IDs without the photo, title or caption (#106)', async (
   await page.getByLabel('Item Name').fill('Juan Dela Cruz UB ID');
   await page.getByLabel('Category').selectOption('Documents / IDs');
   await page.getByLabel('Storage location').fill('Locker 3, Bin C');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   // #212: the caption fills Item Name only, so the notes are typed.
   await page
     .getByLabel('Private verification notes')

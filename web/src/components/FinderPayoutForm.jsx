@@ -34,6 +34,7 @@ export default function FinderPayoutForm({
   const [idType, setIdType] = useState('');
   const [idLast4, setIdLast4] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
+  const [paidOutByName, setPaidOutByName] = useState('');
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
 
@@ -41,11 +42,13 @@ export default function FinderPayoutForm({
   const idTypeRef = useRef(null);
   const idLast4Ref = useRef(null);
   const receiptRef = useRef(null);
+  const paidOutByRef = useRef(null);
 
   const finderNameId = useId();
   const idTypeId = useId();
   const idLast4Id = useId();
   const receiptId = useId();
+  const paidOutById = useId();
 
   // The finder name from US-27 intake arrives after the cash check. Fill it in
   // once, and never overwrite what the officer has typed since.
@@ -89,6 +92,17 @@ export default function FinderPayoutForm({
       receiptRef.current?.focus();
       return;
     }
+    const cleanPaidOutBy = paidOutByName.trim();
+    if (!cleanPaidOutBy) {
+      setError('Enter your name as the staff paying out this reward.');
+      paidOutByRef.current?.focus();
+      return;
+    }
+    if ([...cleanPaidOutBy].length > 80) {
+      setError('Your name must be 80 characters or fewer.');
+      paidOutByRef.current?.focus();
+      return;
+    }
 
     setError('');
     setStatus('saving');
@@ -100,6 +114,7 @@ export default function FinderPayoutForm({
         idType: cleanType,
         idLast4: cleanLast4,
         receiptNumber: cleanReceipt,
+        paidOutByName: cleanPaidOutBy,
       });
       setStatus('idle');
       onPaidOut?.(recorded);
@@ -234,6 +249,32 @@ export default function FinderPayoutForm({
           disabled={status === 'saving'}
           aria-invalid={Boolean(error) && !receiptNumber.trim()}
         />
+      </div>
+
+      <div className="field">
+        <label className="field__label" htmlFor={paidOutById}>
+          Paid out by
+        </label>
+        <input
+          id={paidOutById}
+          ref={paidOutByRef}
+          className="field__control"
+          type="text"
+          value={paidOutByName}
+          onChange={(event) => {
+            setPaidOutByName(event.target.value);
+            setError('');
+          }}
+          autoComplete="off"
+          maxLength={80}
+          required
+          disabled={status === 'saving'}
+          aria-invalid={Boolean(error) && !paidOutByName.trim()}
+        />
+        <p className="field__hint">
+          Your name is recorded with the payout so the office knows who
+          handed the reward over.
+        </p>
       </div>
 
       <div aria-live="polite">

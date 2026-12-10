@@ -645,6 +645,11 @@ create table if not exists public.items (
     finder_contact text,
     finder_address text,
 
+    -- US-43: the counter staff member who received the item, by name. The
+    -- office login is shared, so this is the only per-person trace until
+    -- individual sign-in (#190). Null on rows recorded before US-43.
+    received_by_name text,
+
     -- US-27: a cash row must identify who handed it in and how to reach them.
     -- The RPC normalises blank values to null, so this catches a direct insert.
     constraint items_cash_finder_required check (
@@ -662,6 +667,7 @@ create table if not exists public.items (
     claimant_id_ref text,                              -- ID Type + last 4 characters only (e.g. 'UMID-4921')
     release_notes text,                                -- Custody exceptions (e.g., authorization letters)
     released_at timestamptz,
+    released_by_name text,                             -- US-43: staff member who released it
 
     -- US-34: cash reward paid to the finder after six months (Civil Code
     -- Art. 719). finder_payout_amount is the full held cash, with no share or
@@ -673,6 +679,7 @@ create table if not exists public.items (
     finder_payout_amount numeric(10, 2),
     finder_payout_by text references public.offices(id) on delete restrict,
     finder_payout_at timestamptz,
+    finder_payout_by_name text,                        -- US-43: staff member who paid it out
 
     -- US-34: the owner claimed past-due cash before the finder was paid
     -- (Civil Code Art. 720). The pending payout is cancelled and the owner's
@@ -1430,6 +1437,10 @@ grant execute on function public.list_public_items(integer, integer, text, date,
 -- ============================================================================
 drop function if exists public.get_item_public(uuid);
 
+-- US-43 adds received_by_name to the projection (staff callers only), so
+-- the OUT list changes and the old signature is dropped first.
+drop function if exists public.get_item_public(uuid);
+
 create or replace function public.get_item_public (item_id_input uuid)
 returns table (
     id uuid,
@@ -1442,7 +1453,8 @@ returns table (
     holding_office_name text,
     counter_hours text,
     office_address text,
-    created_at timestamptz
+    created_at timestamptz,
+    received_by_name text
 )
 language sql stable
 security definer
@@ -1463,7 +1475,18 @@ as $$
         offices.name as holding_office_name,
         offices.counter_hours,
         offices.address as office_address,
-        items.created_at
+        items.created_at,
+        -- US-43: the receiving staff member's name is staff-only. Signed-in
+        -- active office staff (or the central admin) see it; anyone else
+        -- gets null, so the public page never reveals it.
+        case
+            when coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') = 'central_admin'
+                or exists (
+                    select 1 from public.offices o
+                    where o.auth_user_id = auth.uid() and o.status = 'active'
+                )
+            then items.received_by_name
+        end as received_by_name
     from public.items
     join public.offices on items.holding_office_id = offices.id
     where items.id = item_id_input
@@ -1611,6 +1634,8 @@ grant execute on function public.dismiss_lost_report_match(uuid, uuid)
 -- dropped before the replacement is created. Leaving both in place makes every
 -- PostgREST call ambiguous, and re-applying this file must stay idempotent.
 drop function if exists public.release_item_at_counter(uuid, text, text, text, text);
+-- US-43 adds p_released_by_name, dropping the seven-argument signature first.
+drop function if exists public.release_item_at_counter(uuid, text, text, text, text, text, text);
 
 create or replace function public.release_item_at_counter(
     p_item_id uuid,
@@ -1619,7 +1644,8 @@ create or replace function public.release_item_at_counter(
     p_claimant_id_ref text,
     p_release_notes text default null,
     p_cancel_reason text default null,
-    p_one_tenth_reward_receipt_no text default null
+    p_one_tenth_reward_receipt_no text default null,
+    p_released_by_name text default null
 )
 returns void
 language plpgsql
@@ -1641,6 +1667,7 @@ declare
     v_cancel_reason text := nullif(btrim(coalesce(p_cancel_reason, '')), '');
     v_one_tenth_receipt text :=
         nullif(btrim(coalesce(p_one_tenth_reward_receipt_no, '')), '');
+    v_released_by_name text := btrim(coalesce(p_released_by_name, ''));
 begin
     -- The counter record is the trace of who collected the item. Both halves
     -- are required so a release can never be filed without an identity check.
@@ -1650,6 +1677,15 @@ begin
     end if;
     if v_claimant_id_ref = '' then
         raise exception 'An ID reference is required.'
+            using errcode = '22023';
+    end if;
+    -- US-43: the staff member working the counter is recorded by name.
+    if v_released_by_name = '' then
+        raise exception 'A released-by name is required.'
+            using errcode = '22023';
+    end if;
+    if char_length(v_released_by_name) > 80 then
+        raise exception 'The released-by name must be 80 characters or fewer.'
             using errcode = '22023';
     end if;
 
@@ -1715,6 +1751,7 @@ begin
         claimant_id_ref = v_claimant_id_ref,
         release_notes = v_release_notes,
         released_at = timezone('utc'::text, now()),
+        released_by_name = v_released_by_name,
         -- Art. 720: cancel the pending payout and record the one-tenth reward
         -- the owner handed the finder. Left null for ordinary releases.
         pending_payout_cancelled_at = case
@@ -1745,10 +1782,10 @@ end;
 $$;
 
 revoke all on function public.release_item_at_counter(
-    uuid, text, text, text, text, text, text
+    uuid, text, text, text, text, text, text, text
 ) from public, anon;
 grant execute on function public.release_item_at_counter(
-    uuid, text, text, text, text, text, text
+    uuid, text, text, text, text, text, text, text
 ) to authenticated;
 
 
@@ -1759,12 +1796,16 @@ grant execute on function public.release_item_at_counter(
 -- separate from 'released', so public search, the held list and the US-28
 -- reminders all drop it. The full amount is recorded; no share is deducted.
 -- ============================================================================
+-- US-43 adds p_paid_out_by_name, dropping the five-argument signature first.
+drop function if exists public.release_cash_reward_to_finder(uuid, text, text, text, text);
+
 create or replace function public.release_cash_reward_to_finder(
     p_item_id uuid,
     p_finder_name text,
     p_id_type text,
     p_id_last4 text,
-    p_receipt_number text
+    p_receipt_number text,
+    p_paid_out_by_name text default null
 )
 returns void
 language plpgsql
@@ -1783,6 +1824,7 @@ declare
     v_id_type text := btrim(coalesce(p_id_type, ''));
     v_id_last4 text := btrim(coalesce(p_id_last4, ''));
     v_receipt_no text := btrim(coalesce(p_receipt_number, ''));
+    v_paid_out_by_name text := btrim(coalesce(p_paid_out_by_name, ''));
 begin
     -- The payout receipt is the proof the finder collected the money, so the
     -- finder, the ID presented and the receipt number are all required.
@@ -1805,6 +1847,15 @@ begin
     end if;
     if v_receipt_no = '' then
         raise exception 'A payout receipt number is required.'
+            using errcode = '22023';
+    end if;
+    -- US-43: the staff member working the counter is recorded by name.
+    if v_paid_out_by_name = '' then
+        raise exception 'A paid-out-by name is required.'
+            using errcode = '22023';
+    end if;
+    if char_length(v_paid_out_by_name) > 80 then
+        raise exception 'The paid-out-by name must be 80 characters or fewer.'
             using errcode = '22023';
     end if;
 
@@ -1863,6 +1914,7 @@ begin
         finder_payout_amount = v_cash_amount,
         finder_payout_by = v_office_id,
         finder_payout_at = timezone('utc'::text, now()),
+        finder_payout_by_name = v_paid_out_by_name,
         updated_at = timezone('utc'::text, now())
     where id = p_item_id
       and holding_office_id = v_office_id
@@ -1875,9 +1927,9 @@ begin
 end;
 $$;
 
-revoke all on function public.release_cash_reward_to_finder(uuid, text, text, text, text)
+revoke all on function public.release_cash_reward_to_finder(uuid, text, text, text, text, text)
     from public, anon;
-grant execute on function public.release_cash_reward_to_finder(uuid, text, text, text, text)
+grant execute on function public.release_cash_reward_to_finder(uuid, text, text, text, text, text)
     to authenticated;
 
 
@@ -1887,6 +1939,10 @@ grant execute on function public.release_cash_reward_to_finder(uuid, text, text,
 -- for the office holding it only. The migration is
 -- supabase/migrations/20261129180000_us34_item_custody_record.sql.
 -- ============================================================================
+-- US-43 adds the handler-name columns, changing the OUT list, so the
+-- one-argument signature is dropped before the replacement is created.
+drop function if exists public.get_item_custody_record(uuid);
+
 create or replace function public.get_item_custody_record(p_item_id uuid)
 returns table (
     id uuid,
@@ -1895,6 +1951,7 @@ returns table (
     category text,
     status text,
     holding_office_name text,
+    received_by_name text,
     -- Finder payout (Civil Code Art. 719)
     finder_payout_name text,
     finder_payout_id_type text,
@@ -1902,12 +1959,14 @@ returns table (
     finder_payout_receipt_no text,
     finder_payout_amount numeric,
     finder_payout_office_name text,
+    finder_payout_by_name text,
     finder_payout_at timestamptz,
     -- Release to the owner
     claimant_name text,
     claimant_id_last4 text,
     releasing_office_name text,
     released_at timestamptz,
+    released_by_name text,
     -- Art. 720: a past-due owner claim cancels the payout and owes one-tenth
     pending_payout_cancelled_at timestamptz,
     pending_payout_cancelled_office_name text,
@@ -1953,17 +2012,20 @@ begin
             i.category,
             i.status,
             holder.name,
+            i.received_by_name,
             i.finder_payout_name,
             i.finder_payout_id_type,
             i.finder_payout_id_last4,
             i.finder_payout_receipt_no,
             i.finder_payout_amount,
             payer.name,
+            i.finder_payout_by_name,
             i.finder_payout_at,
             i.claimant_name,
             nullif(right(btrim(coalesce(i.claimant_id_ref, '')), 4), ''),
             releaser.name,
             i.released_at,
+            i.released_by_name,
             i.pending_payout_cancelled_at,
             canceller.name,
             i.pending_payout_cancel_reason,
@@ -2976,7 +3038,8 @@ create or replace function public.submit_staff_custody(
     p_found_report_id  uuid default null,
     p_ai_caption       text default null,
     p_text_embedding   vector(384) default null,
-    p_image_embedding  vector(512) default null
+    p_image_embedding  vector(512) default null,
+    p_received_by_name text default null
 )
 returns table (
     ref_code text,
@@ -2992,6 +3055,7 @@ declare
     v_category text;
     v_is_cash  boolean := false;
     v_amount   numeric(10, 2) := 0.00;
+    v_received_by_name text := btrim(coalesce(p_received_by_name, ''));
 begin
     if p_office_id is null or btrim(p_office_id) = '' then
         raise exception 'An intake office is required.' using errcode = '22023';
@@ -3027,6 +3091,14 @@ begin
         raise exception 'Enter a valid email address or mobile number.'
             using errcode = '22023';
     end if;
+    -- US-43: the staff member working the counter is recorded by name.
+    if v_received_by_name = '' then
+        raise exception 'A received-by name is required.' using errcode = '22023';
+    end if;
+    if char_length(v_received_by_name) > 80 then
+        raise exception 'The received-by name must be 80 characters or fewer.'
+            using errcode = '22023';
+    end if;
 
     if p_found_report_id is not null then
         update public.found_reports
@@ -3059,7 +3131,7 @@ begin
         holding_office_id, logging_office_id,
         storage_location, embedding, text_embedding, image_embedding,
         is_cash, cash_amount, finder_name, finder_contact,
-        ai_caption
+        ai_caption, received_by_name
     ) values (
         btrim(p_title),
         btrim(p_description),
@@ -3077,7 +3149,8 @@ begin
         v_amount,
         nullif(btrim(coalesce(p_finder_name, '')), ''),
         nullif(btrim(coalesce(p_finder_contact, '')), ''),
-        nullif(btrim(coalesce(p_ai_caption, '')), '')
+        nullif(btrim(coalesce(p_ai_caption, '')), ''),
+        v_received_by_name
     )
     returning id into v_item_id;
 
@@ -3088,7 +3161,7 @@ end;
 $$;
 
 revoke all on function public.submit_staff_custody(
-    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector
+    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text
 ) from public;
 
 -- TEMPORARY (dev mock auth): the web client runs on the anon key because real
@@ -3097,5 +3170,5 @@ revoke all on function public.submit_staff_custody(
 -- session log intake. Revoke the `anon` grant and keep only `authenticated`
 -- once the staff provider signs in for real.
 grant execute on function public.submit_staff_custody(
-    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector
+    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text
 ) to anon, authenticated;

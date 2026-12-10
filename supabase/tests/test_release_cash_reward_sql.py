@@ -20,6 +20,9 @@ SEARCH_SQL = MIGRATIONS / "20261129140000_us34_exclude_payout_from_search.sql"
 # Issue #151 replaces the legacy raw-cosine reverse-match body.
 TWO_TOWER_SQL = MIGRATIONS / "20261130040000_issue151_reverse_match_two_tower.sql"
 REMINDERS_SQL = MIGRATIONS / "20261127180000_us28_cash_reminders.sql"
+# US-43 re-creates the payout RPC with the paid-out-by handler name. Found by
+# name, not timestamp: the timestamp is renamed at merge time (#215 review).
+US43_SQL = sorted(MIGRATIONS.glob("*_us43_handler_names.sql"))[0]
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
 
 DEFINITION = re.compile(r"create (?:or replace )?function public\.(\w+)")
@@ -46,7 +49,7 @@ def last_header(sql, name):
     return sql[start : sql.index("as $$", start)]
 
 
-PAYOUT = read(PAYOUT_SQL)
+PAYOUT = read(PAYOUT_SQL) + " " + read(US43_SQL)
 CLAIM = read(CLAIM_SQL)
 SEARCH = read(SEARCH_SQL)
 TWO_TOWER = read(TWO_TOWER_SQL)
@@ -110,11 +113,11 @@ class ReleaseCashRewardToFinder(unittest.TestCase):
         self.assertIn("security definer", header)
         self.assertIn("set search_path = public, pg_temp", header)
         self.assertIn(
-            "revoke all on function public.release_cash_reward_to_finder(uuid, text, text, text, text) from public, anon;",
+            "revoke all on function public.release_cash_reward_to_finder(uuid, text, text, text, text, text) from public, anon;",
             sql,
         )
         self.assertIn(
-            "grant execute on function public.release_cash_reward_to_finder(uuid, text, text, text, text) to authenticated;",
+            "grant execute on function public.release_cash_reward_to_finder(uuid, text, text, text, text, text) to authenticated;",
             sql,
         )
 

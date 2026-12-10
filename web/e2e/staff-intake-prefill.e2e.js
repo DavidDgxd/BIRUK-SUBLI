@@ -113,6 +113,7 @@ test.describe('staff intake prefill (US-10)', () => {
 
     await page.getByLabel('Category').selectOption('General');
     await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+    await page.getByLabel('Received by').fill('Rosa Reyes');
     await page.getByRole('button', { name: 'Take into custody' }).click();
 
     await expect(page.getByText('BS-0115')).toBeVisible();
@@ -233,6 +234,7 @@ test.describe('staff intake prefill (US-10)', () => {
 
     await page.getByLabel('Category').selectOption('Electronics');
     await page.getByLabel('Storage location').fill('Locker 9');
+    await page.getByLabel('Received by').fill('Rosa Reyes');
     await page.getByLabel('Date received').fill('2026-09-29');
 
     await page.getByRole('button', { name: /FR-0101/ }).click();
@@ -243,6 +245,7 @@ test.describe('staff intake prefill (US-10)', () => {
     await expect(page.getByLabel('Date received')).toHaveValue('2026-09-29');
 
     await page.getByLabel('Storage location').fill('Locker 10');
+    await page.getByLabel('Received by').fill('Rosa Reyes');
     await page.getByRole('button', { name: /FR-0101/ }).click();
 
     await expect(page.getByLabel('Storage location')).toHaveValue('Locker 10');
