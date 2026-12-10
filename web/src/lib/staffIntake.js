@@ -186,7 +186,11 @@ export async function submitStaffCustody({
     p_date_received: dateReceived,
     p_cash_amount: isCash ? cleanAmount : null,
     p_finder_name: isCash ? finderName?.trim() || null : null,
-    p_finder_contact: finderContact?.trim() || null,
+    // Only sent for cash, like p_finder_name above: a non-cash intake copied
+    // from a pre-migration found report may carry a badly formatted contact
+    // staff cannot see or fix in this form, and the RPC guard would reject
+    // the whole intake (#253 review).
+    p_finder_contact: isCash ? finderContact?.trim() || null : null,
     p_found_report_id: foundReportId || null,
     p_ai_caption: cleanCaption,
   });

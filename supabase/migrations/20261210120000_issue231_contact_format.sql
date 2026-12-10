@@ -20,7 +20,7 @@ set search_path = public
 as $$
     select p_contact is not null and (
         btrim(p_contact) ~ '^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$'
-        or replace(replace(btrim(p_contact), ' ', ''), '-', '')
+        or regexp_replace(replace(btrim(p_contact), '-', ''), '\s', '', 'g')
             ~ '^(\+639[0-9]{9}|09[0-9]{9})$'
     );
 $$;

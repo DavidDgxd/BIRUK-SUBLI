@@ -15,6 +15,7 @@ describe('isValidContact (#231)', () => {
     '+639171234567',
     '+63 917 123 4567',
     '0917-123-4567',
+    '0917\t123\t4567',
     ' 0917 123 4567 ',
   ])('accepts the Philippine mobile %s', (value) => {
     expect(isValidContact(value)).toBe(true);
