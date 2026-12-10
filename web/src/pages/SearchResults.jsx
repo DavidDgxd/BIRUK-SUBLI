@@ -14,6 +14,7 @@ import Icon from '../components/Icon.jsx';
 import { listOfficeOptions } from '../lib/offices.js';
 import { BROWSE_PAGE_SIZE, listPublicItems } from '../lib/publicItems.js';
 import { searchItems } from '../lib/searchItems.js';
+import { useStaffAuth } from '../context/StaffAuthContext.jsx';
 
 const ERROR_COPY = {
   'ai-unreachable':
@@ -49,7 +50,6 @@ function ResultList({ items, possible = false }) {
 function requestKey(
   q,
   exact,
-  color,
   photo,
   office,
   dateFrom,
@@ -59,7 +59,6 @@ function requestKey(
   return [
     q,
     exact,
-    color,
     photo ? `${photo.name}:${photo.size}` : '',
     office,
     dateFrom,
@@ -72,8 +71,10 @@ export default function SearchResults({ browse = false }) {
   const [params] = useSearchParams();
   const { state: locationState } = useLocation();
   const navigate = useNavigate();
+  // Staff and the central admin record items through intake, not the public
+  // lost report (#238), so only a signed-out visitor is offered that form.
+  const { status: staffStatus } = useStaffAuth();
   const q = (params.get('q') ?? '').trim();
-  const color = params.get('color') ?? '';
   const office = (params.get('office') ?? '').trim();
   const dateFrom = readDate(params.get('from'));
   const dateTo = readDate(params.get('to'));
@@ -87,6 +88,18 @@ export default function SearchResults({ browse = false }) {
   const hasQuery = Boolean(q || photo);
   const hasFilters = Boolean(office || dateFrom || dateTo);
 
+  // `?color=` was retired in #228. Drop it from old shared links so the search
+  // bar and filters, which copy the current params forward, don't keep it.
+  useEffect(() => {
+    if (!params.has('color')) return;
+    const nextParams = new URLSearchParams(params);
+    nextParams.delete('color');
+    navigate(
+      { pathname: browse ? '/browse' : '/search', search: nextParams.toString() },
+      { replace: true, state: locationState },
+    );
+  }, [params, browse, navigate, locationState]);
+
   const [attempt, setAttempt] = useState(0);
   const [outcome, setOutcome] = useState(null); // { key, best, possible, state, expandedText, additions } or { key, error }
   const [officeOptions, setOfficeOptions] = useState(null);
@@ -99,7 +112,6 @@ export default function SearchResults({ browse = false }) {
     const key = requestKey(
       q,
       exact,
-      color,
       photo,
       office,
       dateFrom,
@@ -109,7 +121,6 @@ export default function SearchResults({ browse = false }) {
 
     searchItems({
       text: q,
-      color,
       photo,
       office: office || null,
       dateFrom: dateFrom || null,
@@ -126,7 +137,7 @@ export default function SearchResults({ browse = false }) {
       });
 
     return () => controller.abort();
-  }, [hasQuery, q, exact, color, photo, office, dateFrom, dateTo, attempt]);
+  }, [hasQuery, q, exact, photo, office, dateFrom, dateTo, attempt]);
 
   const browseKey = [office, dateFrom, dateTo, page, attempt].join('|');
   useEffect(() => {
@@ -157,15 +168,59 @@ export default function SearchResults({ browse = false }) {
     return () => controller.abort();
   }, [hasQuery, browse]);
 
-  function applyFilters(next) {
-    const nextParams = new URLSearchParams(params);
+  // The filter panel's unapplied values. The URL is the source of truth, so a
+  // Clear, Back or shared link resets the draft to what is actually applied.
+  const [filterDraft, setFilterDraft] = useState({ office, dateFrom, dateTo });
+  const [filterError, setFilterError] = useState('');
+  const [filterFocusToken, setFilterFocusToken] = useState(0);
+  useEffect(() => {
+    setFilterDraft({ office, dateFrom, dateTo });
+    setFilterError('');
+  }, [office, dateFrom, dateTo]);
 
+  function changeFilterDraft(next) {
+    setFilterDraft(next);
+    setFilterError('');
+  }
+
+  // Returns false, and shows the error, when the draft range is impossible.
+  function checkFilterDraft() {
+    const { dateFrom: from, dateTo: to } = filterDraft;
+    if (from && to && from > to) {
+      setFilterError('The start date must be on or before the end date.');
+      return false;
+    }
+    return true;
+  }
+
+  function submitFilters() {
+    if (checkFilterDraft()) applyFilters(filterDraft);
+  }
+
+  // Pressing Search must not drop filters that are on screen but were never
+  // applied (#232), so the search bar applies the draft along with the text.
+  function includePendingFilters(nextParams) {
+    if (!checkFilterDraft()) {
+      setFilterFocusToken((token) => token + 1);
+      return false;
+    }
+    writeFilters(nextParams, filterDraft);
+    return true;
+  }
+
+  function writeFilters(nextParams, next) {
     if (next.office) nextParams.set('office', next.office);
     else nextParams.delete('office');
     if (next.dateFrom) nextParams.set('from', next.dateFrom);
     else nextParams.delete('from');
     if (next.dateTo) nextParams.set('to', next.dateTo);
     else nextParams.delete('to');
+  }
+
+  function applyFilters(next) {
+    const nextParams = new URLSearchParams(params);
+
+    writeFilters(nextParams, next);
     if (browse) nextParams.delete('page');
 
     const pathname = browse ? '/browse' : '/search';
@@ -186,7 +241,10 @@ export default function SearchResults({ browse = false }) {
   }
 
   function clearFilters() {
-    applyFilters({ office: '', dateFrom: '', dateTo: '' });
+    const empty = { office: '', dateFrom: '', dateTo: '' };
+    setFilterDraft(empty);
+    setFilterError('');
+    applyFilters(empty);
   }
 
   // A pushed history entry, so Back returns to the other wording.
@@ -200,7 +258,7 @@ export default function SearchResults({ browse = false }) {
   const loading =
     hasQuery &&
     outcome?.key !==
-      requestKey(q, exact, color, photo, office, dateFrom, dateTo, attempt);
+      requestKey(q, exact, photo, office, dateFrom, dateTo, attempt);
   const error = !browse && !loading && outcome?.error;
   const best = !loading && !error && outcome?.best ? outcome.best : null;
   const possible =
@@ -280,14 +338,11 @@ export default function SearchResults({ browse = false }) {
                 initialQuery={q}
                 initialPhoto={photo}
                 focusToken={focusToken}
+                onBeforeSearch={includePendingFilters}
               />
             )}
-            {hasQuery && (color || photo) && (
-              <p className="results__query">
-                {color && `Color ${color}`}
-                {color && photo && ' · '}
-                {photo && 'Photo attached'}
-              </p>
+            {hasQuery && photo && (
+              <p className="results__query">Photo attached</p>
             )}
             {additions && (
               <p className="results__expanded">
@@ -314,8 +369,12 @@ export default function SearchResults({ browse = false }) {
               office={office}
               dateFrom={dateFrom}
               dateTo={dateTo}
-              onApply={applyFilters}
+              draft={filterDraft}
+              error={filterError}
+              onDraftChange={changeFilterDraft}
+              onApply={submitFilters}
               onClear={clearFilters}
+              focusToken={filterFocusToken}
             />
           )}
 
@@ -323,7 +382,7 @@ export default function SearchResults({ browse = false }) {
             <section className="state">
               <h2 className="state__title">Nothing to search yet</h2>
               <p className="state__text">
-                Describe your item, choose a color or add a photo to see which
+                Describe your item or add a photo to see which
                 office is holding it.
               </p>
               <div className="state__actions">
@@ -461,7 +520,7 @@ export default function SearchResults({ browse = false }) {
                   <Icon name="search" />
                   Search again
                 </button>
-                {!hasFilters && (
+                {!hasFilters && staffStatus === 'unauthenticated' && (
                   <Link className="btn btn--quiet" to="/report/lost">
                     <Icon name="description" />
                     Report it lost

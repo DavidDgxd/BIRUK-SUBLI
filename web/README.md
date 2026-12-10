@@ -120,9 +120,6 @@ separately in `items.ai_caption` — the Item Name is capped at
 `MAX_TITLE_LENGTH`, but the untruncated caption is what reaches `ai_caption` and
 the announcement draft.
 
-The color filter is prepended to the text before embedding, so it participates in
-the text tower.
-
 US-15: only items still in custody are eligible. `match_items_two_tower` excludes
 `released`, `resolved`, `transferred` and `disposed` rows before ranking, and
 `searchItems.js` repeats that status guard on the returned page so a stale RPC
@@ -156,8 +153,6 @@ shared.
 
 - `?q=<text>`: free text, English or Filipino. Synonym expansion and embedding
   happen server side; the results page shows the synonyms that were added.
-- `?color=<color>`: optional lowercase color filter (`black`, `white`, `gray`,
-  `brown`, `red`, `blue`, `green`, `yellow`).
 - `location.state.photo`: optional `File` (JPG, PNG or WebP, 8 MB max). It is
   lost on a hard reload, so the results page should handle it being absent.
 
@@ -464,7 +459,7 @@ role is re-verified server-side on every admin action.
 ## Accessibility and QA checklist (landing page)
 
 - [x] Text contrast at least 4.5:1, non-text at least 3:1, in light and dark
-- [x] Tap targets at least 48x48px (color chips are 40px tall with a 48px hit area)
+- [x] Tap targets at least 48x48px
 - [x] No horizontal scroll at 360, 768 and 1280px
 - [x] Light and dark mode
 - [x] Icon-only buttons have `aria-label`; the photo preview has `alt`

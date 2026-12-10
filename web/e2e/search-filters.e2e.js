@@ -206,6 +206,125 @@ test('edits the search text from the results page and keeps filters', async ({
   expect(textQueries.at(-1)).toContain('wallet');
 });
 
+test('applies filters set but not applied when Search is pressed (#232)', async ({
+  page,
+}) => {
+  const rpcCalls = [];
+
+  await page.route('**/embed/query', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ vector: EMBEDDING }),
+    }),
+  );
+  await page.route('**/rest/v1/rpc/match_items_two_tower', (route) => {
+    const body = route.request().postDataJSON();
+    rpcCalls.push(body);
+    const filtered = ITEMS.filter(
+      (item) =>
+        (!body.filter_office ||
+          item.holding_office_id === body.filter_office) &&
+        (!body.date_from || item.created_at.slice(0, 10) >= body.date_from) &&
+        (!body.date_to || item.created_at.slice(0, 10) <= body.date_to),
+    );
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(filtered),
+    });
+  });
+
+  await openRoute(page, '/search?q=umbrella');
+  await expect(page.getByText('2 matches, best first')).toBeVisible();
+
+  // An office picked but not applied, then Search instead of Apply filters.
+  await page.getByLabel('Holding office').selectOption('UB_SECURITY');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+
+  await expect(page).toHaveURL(/office=UB_SECURITY/);
+  await expect(page.getByText('1 match, best first')).toBeVisible();
+  expect(rpcCalls.at(-1)).toMatchObject({ filter_office: 'UB_SECURITY' });
+
+  // A range that excludes every item, again with Search.
+  await page.getByLabel('Received on or after').fill('2023-01-01');
+  await page.getByLabel('Received on or before').fill('2023-01-04');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+
+  await expect(page).toHaveURL(/from=2023-01-01/);
+  await expect(page).toHaveURL(/to=2023-01-04/);
+  await expect(page.getByText('No items in that range')).toBeVisible();
+  expect(rpcCalls.at(-1)).toMatchObject({
+    filter_office: 'UB_SECURITY',
+    date_from: '2023-01-01',
+    date_to: '2023-01-04',
+  });
+
+  // The applied filters survive a refresh.
+  const callsBeforeReload = rpcCalls.length;
+  await page.reload();
+  await expect(page.getByText('No items in that range')).toBeVisible();
+  await expect(page.getByLabel('Holding office')).toHaveValue('UB_SECURITY');
+  await expect(page.getByLabel('Received on or after')).toHaveValue('2023-01-01');
+  await expect(page.getByLabel('Received on or before')).toHaveValue('2023-01-04');
+  await expect.poll(() => rpcCalls.length).toBeGreaterThan(callsBeforeReload);
+  expect(rpcCalls.at(-1)).toMatchObject({
+    filter_office: 'UB_SECURITY',
+    date_from: '2023-01-01',
+    date_to: '2023-01-04',
+  });
+
+  // An impossible range blocks the search and says why.
+  const callsBeforeInvalid = rpcCalls.length;
+  await page.getByLabel('Received on or after').fill('2023-01-30');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(
+    page.getByText('The start date must be on or before the end date.'),
+  ).toBeVisible();
+  // Focus moves to the date field so the error is reached, not only announced.
+  await expect(page.getByLabel('Received on or after')).toBeFocused();
+  await expect(page).toHaveURL(/from=2023-01-01/);
+  expect(rpcCalls.length).toBe(callsBeforeInvalid);
+});
+
+test('drops a retired ?color= from old links and never embeds it (#228)', async ({
+  page,
+}) => {
+  const textQueries = [];
+
+  await page.route('**/embed/query', (route) => {
+    textQueries.push(route.request().postData() ?? '');
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ vector: EMBEDDING }),
+    });
+  });
+  await page.route('**/rest/v1/rpc/match_items_two_tower', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(ITEMS),
+    }),
+  );
+
+  await openRoute(page, '/search?q=umbrella&color=black');
+
+  await expect(page).toHaveURL(/q=umbrella/);
+  await expect(page).not.toHaveURL(/color=/);
+  await expect(page.getByText('2 matches, best first')).toBeVisible();
+  expect(textQueries.length).toBeGreaterThan(0);
+  for (const body of textQueries) expect(body).not.toContain('black');
+
+  // The search bar copies the current params forward; color stays gone.
+  await page
+    .getByRole('searchbox', { name: 'Search held items' })
+    .fill('wallet');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(/q=wallet/);
+  await expect(page).not.toHaveURL(/color=/);
+});
+
 test('keeps the photo when the query is edited from the results page', async ({
   page,
 }) => {
