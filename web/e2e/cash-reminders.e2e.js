@@ -215,6 +215,7 @@ test.describe('cash release note (Art. 720)', () => {
 
     await form.getByLabel('Claimant name').fill('Maria Santos');
     await form.getByLabel('ID reference').fill('UBID-4921');
+    await form.getByLabel('Released by').fill('Juan Dela Cruz');
     await form.getByLabel(/Release notes/).fill('Letter on file.');
     await form.getByRole('button', { name: 'Confirm release' }).click();
 
@@ -271,6 +272,7 @@ test.describe('cash release note (Art. 720)', () => {
     await expect(confirm).toBeEnabled();
     await form.getByLabel('Claimant name').fill('Maria Santos');
     await form.getByLabel('ID reference').fill('UBID-4921');
+    await form.getByLabel('Released by').fill('Juan Dela Cruz');
     await confirm.click();
 
     // The release waits for the cash check instead of going out without it.

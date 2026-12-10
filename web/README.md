@@ -262,6 +262,23 @@ the item and flips the report to `converted_at_intake` in one transaction. A
 stale selection (already converted at another counter) raises `P0002` and rolls
 the insert back.
 
+US-43: because the office login is shared, intake also records who received the
+item. The **Received by** field starts empty on every entry (never pre-filled,
+including from a self-report) and submission is blocked until the staff member
+on shift types their name; `submit_staff_custody` stores it as
+`received_by_name` and rejects a blank or over-80-character name. The same
+rule applies at the other counter steps — **Released by** in
+`release_item_at_counter` (`released_by_name`) and **Paid out by** in
+`release_cash_reward_to_finder` (`finder_payout_by_name`) — and
+`get_item_custody_record` returns all three names to the holding office only,
+and `get_item_public` returns `received_by_name` on the item page only to
+staff of the holding office (or the central admin); other offices and anon
+callers get null. The search/browse read paths
+never select them, and items recorded before US-43 have null names, shown
+as "Not recorded". The migration and the web change ship together: the old
+web does not send handler names, so the new RPCs reject its submissions,
+and the new web sends parameters the old RPCs do not accept.
+
 ### Possible lost-item matches (US-16)
 
 `submit_staff_custody` returns the receipt reference and the new item's id, and

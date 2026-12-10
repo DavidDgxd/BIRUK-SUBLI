@@ -1,4 +1,8 @@
 import { supabase } from './supabase.js';
+import {
+  HANDLER_NAME_MAX_LENGTH,
+  handlerNameLength,
+} from './handlerName.js';
 
 /** code: 'validation' | 'forbidden' | 'duplicate' | 'db' */
 export class ItemReleaseError extends Error {
@@ -72,6 +76,7 @@ export async function releaseItemAtCounter({
   officeId,
   claimantName,
   claimantIdRef,
+  releasedByName,
   releaseNotes,
   cancelReason,
   oneTenthRewardReceiptNumber,
@@ -82,6 +87,7 @@ export async function releaseItemAtCounter({
   const cleanOfficeId = (officeId ?? '').trim();
   const cleanName = (claimantName ?? '').trim();
   const cleanIdRef = (claimantIdRef ?? '').trim();
+  const cleanReleasedBy = (releasedByName ?? '').trim();
   const cleanNotes = (releaseNotes ?? '').trim();
   const cleanCancelReason = (cancelReason ?? '').trim();
   const cleanRewardReceipt = (oneTenthRewardReceiptNumber ?? '').trim();
@@ -99,6 +105,18 @@ export async function releaseItemAtCounter({
     throw new ItemReleaseError(
       'validation',
       'Enter the ID reference presented by the claimant.',
+    );
+  }
+  if (!cleanReleasedBy) {
+    throw new ItemReleaseError(
+      'validation',
+      'Enter your name as the staff releasing this item.',
+    );
+  }
+  if (handlerNameLength(cleanReleasedBy) > HANDLER_NAME_MAX_LENGTH) {
+    throw new ItemReleaseError(
+      'validation',
+      `Your name must be ${HANDLER_NAME_MAX_LENGTH} characters or fewer.`,
     );
   }
   if (cashRewardDue && !cleanCancelReason) {
@@ -122,6 +140,7 @@ export async function releaseItemAtCounter({
     p_release_notes: cleanNotes || null,
     p_cancel_reason: cashRewardDue ? cleanCancelReason : null,
     p_one_tenth_reward_receipt_no: cashRewardDue ? cleanRewardReceipt : null,
+    p_released_by_name: cleanReleasedBy,
   });
   if (signal) query = query.abortSignal(signal);
 

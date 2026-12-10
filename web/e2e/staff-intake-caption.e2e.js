@@ -189,6 +189,7 @@ test('submits the accepted caption as p_ai_caption with a staff-edited p_title',
   await page.getByLabel('Item Name').fill(editedName);
   await page.getByLabel('Category').selectOption('Bags & Wallets');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   await page
     .getByLabel('Private verification notes')
     .fill('Torn inner lining, serial 991287.');

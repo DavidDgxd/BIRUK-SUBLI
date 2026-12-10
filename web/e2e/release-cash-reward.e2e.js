@@ -114,6 +114,12 @@ test.describe('finder cash reward payout (US-34)', () => {
     await submit.click();
     await expect(payout).toContainText('Enter the payout receipt number.');
 
+    await payout.getByLabel('Receipt number').fill('OR-719-0091');
+    await submit.click();
+    await expect(payout).toContainText(
+      'Enter your name as the staff paying out this reward.',
+    );
+
     expect(calls).toHaveLength(0);
   });
 
@@ -130,6 +136,7 @@ test.describe('finder cash reward payout (US-34)', () => {
     await payout.getByLabel('ID type').fill('Student ID');
     await payout.getByLabel('Last 4 digits of ID').fill('0042');
     await payout.getByLabel('Receipt number').fill('OR-719-0088');
+    await payout.getByLabel('Paid out by').fill('Juan Dela Cruz');
     await payout.getByRole('button', { name: 'Pay finder in full' }).click();
 
     await expect.poll(() => calls.length).toBe(1);
@@ -139,6 +146,7 @@ test.describe('finder cash reward payout (US-34)', () => {
       p_id_type: 'Student ID',
       p_id_last4: '0042',
       p_receipt_number: 'OR-719-0088',
+      p_paid_out_by_name: 'Juan Dela Cruz',
     });
 
     const receipt = page.getByRole('region', { name: 'Finder payout recorded' });
@@ -147,6 +155,7 @@ test.describe('finder cash reward payout (US-34)', () => {
     await expect(receipt).toContainText('Student ID');
     await expect(receipt).toContainText('••••0042');
     await expect(receipt).toContainText('OR-719-0088');
+    await expect(receipt).toContainText('Juan Dela Cruz');
     await expect(receipt).toContainText('1,250.50');
     await expect(receipt).toContainText(OFFICE.name);
     await expect(receipt).toContainText(/\d{1,2} \w{3} \d{4}/);
@@ -186,6 +195,7 @@ test.describe('finder cash reward payout (US-34)', () => {
     await payout.getByLabel('ID type').fill('Passport');
     await payout.getByLabel('Last 4 digits of ID').fill('4921');
     await payout.getByLabel('Receipt number').fill('OR-719-0090');
+    await payout.getByLabel('Paid out by').fill('Juan Dela Cruz');
     await payout.getByRole('button', { name: 'Pay finder in full' }).click();
 
     await expect(payout).toContainText('has not arrived yet');
@@ -223,6 +233,7 @@ test.describe('finder cash reward payout (US-34)', () => {
 
     await release.getByLabel('Claimant name').fill('Maria Santos');
     await release.getByLabel('ID reference').fill('UBID-4921');
+    await release.getByLabel('Released by').fill('Juan Dela Cruz');
 
     // The Art. 720 fields are required before the release can go out.
     await release.getByRole('button', { name: 'Confirm release' }).click();

@@ -18,6 +18,7 @@ const RELEASED = {
   category: 'Umbrella',
   status: 'released',
   holding_office_name: OFFICE.name,
+  received_by_name: 'Rosa Reyes',
   finder_payout_name: null,
   finder_payout_id_type: null,
   finder_payout_id_last4: null,
@@ -30,6 +31,7 @@ const RELEASED = {
   releasing_office_name: OFFICE.name,
   // 13:38 on 4 Dec 2026 in Manila.
   released_at: '2026-12-04T05:38:00Z',
+  released_by_name: 'Juan Dela Cruz',
   pending_payout_cancelled_at: null,
   pending_payout_cancelled_office_name: null,
   pending_payout_cancel_reason: null,
@@ -91,6 +93,7 @@ async function confirmRelease(page) {
   const release = page.getByRole('form', { name: 'Release item to claimant' });
   await release.getByLabel('Claimant name').fill('Maria Santos');
   await release.getByLabel('ID reference').fill('UBID-4921');
+  await release.getByLabel('Released by').fill('Juan Dela Cruz');
   await release.getByRole('button', { name: 'Confirm release' }).click();
 }
 
@@ -107,11 +110,15 @@ test.describe('release record right after release (#229)', () => {
     await confirmRelease(page);
 
     await expect.poll(() => releaseCalls.length).toBe(1);
+    expect(releaseCalls[0]).toMatchObject({
+      p_released_by_name: 'Juan Dela Cruz',
+    });
     const record = page.getByRole('region', { name: 'Released to owner' });
     await expect(record).toBeVisible();
     await expect(record).toContainText('Maria Santos');
     await expect(record).toContainText('••••4921');
     await expect(record).toContainText(OFFICE.name);
+    await expect(record).toContainText('Juan Dela Cruz');
     await expect(record).toContainText('4 Dec 2026, 13:38');
     expect(recordCalls).toEqual([{ p_item_id: ITEM_ID }]);
 

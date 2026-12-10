@@ -31,6 +31,7 @@ test('cash intake requires finder details and shows the six-month reward date', 
   await page.getByLabel('Item Name').fill('Brown envelope');
   await page.getByLabel('Category').selectOption('Cash');
   await page.getByLabel('Storage location').fill('Locker 1, Bin A');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   await page
     .getByLabel('Private verification notes')
     .fill('Brown envelope with a rubber band.');
@@ -80,6 +81,7 @@ test('cash intake requires finder details and shows the six-month reward date', 
     p_cash_amount: 1250.5,
     p_finder_name: 'Juan dela Cruz',
     p_finder_contact: '0917 555 1234',
+    p_received_by_name: 'Rosa Reyes',
   });
 
   // The receipt shows the derived reward date, but not the finder or amount.
@@ -100,4 +102,52 @@ test('cash intake requires finder details and shows the six-month reward date', 
   const draft = page.getByRole('region', { name: 'Announcement draft' });
   await expect(draft.locator('img')).toHaveCount(0);
   await expect(draft.getByRole('button', { name: /Copy photo/ })).toHaveCount(0);
+});
+
+test('intake records who received the item and blocks without a name (US-43)', async ({
+  page,
+}) => {
+  const submits = [];
+  await page.route('**/rest/v1/rpc/submit_staff_custody', (route) => {
+    submits.push(route.request().postDataJSON());
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ ref_code: 'BS-0402', item_id: 'e2e-handler-item' }]),
+    });
+  });
+  await page.route('**/caption/image', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ caption: 'A brown envelope on a counter.' }),
+    }),
+  );
+
+  await openRoute(page, '/staff/intake');
+  await page.getByLabel('Item Name').fill('Brown envelope');
+  await page.getByLabel('Category').selectOption('General');
+  await page.getByLabel('Storage location').fill('Locker 1, Bin A');
+  await page
+    .getByLabel('Private verification notes')
+    .fill('Brown envelope with a rubber band.');
+  await page.locator('form input[type=file]').setInputFiles({
+    name: 'envelope.png',
+    mimeType: 'image/png',
+    buffer: PNG_1PX,
+  });
+
+  const receivedBy = page.getByLabel('Received by');
+  await expect(receivedBy).toHaveValue('');
+  await page.getByRole('button', { name: 'Take into custody' }).click();
+  await expect(page.getByText('Enter your name.')).toBeVisible();
+  await expect(receivedBy).toHaveAttribute('aria-invalid', 'true');
+  await expect(receivedBy).toBeFocused();
+  expect(submits).toHaveLength(0);
+
+  await receivedBy.fill('Rosa Reyes');
+  await page.getByRole('button', { name: 'Take into custody' }).click();
+  await expect(page.locator('.receipt-details')).toContainText('Rosa Reyes');
+  expect(submits).toHaveLength(1);
+  expect(submits[0]).toMatchObject({ p_received_by_name: 'Rosa Reyes' });
 });
