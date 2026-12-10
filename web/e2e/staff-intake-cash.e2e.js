@@ -60,7 +60,7 @@ test('cash intake requires finder details and shows the six-month reward date', 
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   await expect(
-    page.getByRole('heading', { name: 'Item taken into custody' }),
+    page.getByRole('heading', { name: 'Item received at the University of Baguio Security Office' }),
   ).toBeVisible();
   expect(submits).toHaveLength(1);
   expect(submits[0]).toMatchObject({

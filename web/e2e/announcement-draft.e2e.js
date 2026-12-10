@@ -56,7 +56,7 @@ test('drafts, edits and copies a public announcement without private notes', asy
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   await expect(
-    page.getByRole('heading', { name: 'Item taken into custody' }),
+    page.getByRole('heading', { name: 'Item received at the University of Baguio Security Office' }),
   ).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'Announcement draft' }),

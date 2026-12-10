@@ -547,10 +547,10 @@ export default function StaffIntakeForm({
     return (
       <section className="state state--success receipt-panel" role="status">
         <h2 className="state__title" tabIndex={-1} ref={receiptRef}>
-          Item taken into custody
+          Item received at the {receipt.officeName}
         </h2>
         <p className="state__text">
-          The item is recorded at the {receipt.officeName} and can now be
+          The item was received at the {receipt.officeName} and can now be
           searched for. Give the reference code below to the finder.
         </p>
         <p className="receipt" ref={refCodeRef}>
