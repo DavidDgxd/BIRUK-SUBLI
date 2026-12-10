@@ -2039,49 +2039,9 @@ textarea {
   font-size: var(--text-title);
 }
 
-.receipt-link {
-  font-family: var(--font-mono);
-  font-size: var(--text-body);
-}
-
 .receipt-details dd .field__hint {
   display: block;
   margin-block-start: var(--space-1);
-}
-
-.receipt-copy {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin-block-start: var(--space-4);
-}
-
-.receipt-copy .btn {
-  flex: none;
-}
-
-.receipt-copy__status {
-  margin: 0;
-  color: var(--success);
-  font-weight: var(--weight-strong);
-}
-
-.receipt-warning {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin-block-start: var(--space-4);
-  padding: var(--space-3);
-  border-radius: var(--radius-control);
-  background: var(--warning-wash);
-  color: var(--warning);
-  font-weight: var(--weight-strong);
-}
-
-.receipt-warning .icon {
-  flex: none;
-  margin-block-start: 0.1em;
 }
 
 /* Announcement draft (US-24) --------------------------------------------- */
@@ -2589,6 +2549,39 @@ textarea {
 
 .staff-item:hover .staff-item__chevron {
   color: var(--primary);
+}
+
+/* Dashboard search (US-42) ------------------------------------------------ */
+
+.staff-search {
+  display: grid;
+  gap: var(--space-2);
+  max-inline-size: 46rem;
+  margin-block-start: var(--space-5);
+}
+
+.staff-search__field {
+  min-inline-size: 0;
+}
+
+.staff-lost {
+  max-inline-size: 46rem;
+  margin-block-start: var(--space-5);
+  padding: var(--space-4);
+  border: var(--border);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+}
+
+.staff-lost__title {
+  font-size: var(--text-lead);
+}
+
+.staff-lost__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
 }
 
 /* Cash six-month reminders (US-28) --------------------------------------- */

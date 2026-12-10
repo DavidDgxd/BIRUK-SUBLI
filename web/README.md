@@ -120,9 +120,6 @@ separately in `items.ai_caption` — the Item Name is capped at
 `MAX_TITLE_LENGTH`, but the untruncated caption is what reaches `ai_caption` and
 the announcement draft.
 
-The color filter is prepended to the text before embedding, so it participates in
-the text tower.
-
 US-15: only items still in custody are eligible. `match_items_two_tower` excludes
 `released`, `resolved`, `transferred` and `disposed` rows before ranking, and
 `searchItems.js` repeats that status guard on the returned page so a stale RPC
@@ -147,7 +144,7 @@ shared.
 | `/offices` | Public drop-off office directory (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
-| `/staff/items` | Items currently held by the signed-in office, the citywide open lost-report queue, and the reference-code close lookup (built) |
+| `/staff/items` | Items currently held by the signed-in office, the citywide open lost-report queue, and one dashboard search for held items and lost-report codes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
 | `*` | Not-found placeholder |
@@ -156,8 +153,6 @@ shared.
 
 - `?q=<text>`: free text, English or Filipino. Synonym expansion and embedding
   happen server side; the results page shows the synonyms that were added.
-- `?color=<color>`: optional lowercase color filter (`black`, `white`, `gray`,
-  `brown`, `red`, `blue`, `green`, `yellow`).
 - `location.state.photo`: optional `File` (JPG, PNG or WebP, 8 MB max). It is
   lost on a hard reload, so the results page should handle it being absent.
 
@@ -172,36 +167,19 @@ The legacy halves are averaged with `combineEmbeddings`; the per-modality
 vectors are sent as `p_text_embedding` and `p_image_embedding` (issue #151).
 The RPC then stores the report and returns the `ref_code` shown on the confirmation screen.
 
+The confirmation shows **only** the reference code and guidance to bring or
+quote it at the Security Office counter. There is no private close link, no copy
+button and no close key (issue #193). See [Closing a lost report](#closing-a-lost-report).
+
 The RPC exists because `lost_reports` has an INSERT policy for `anon` but **no
 SELECT policy** (`contact_info` is staff-visible PII, so an anon SELECT policy
 would leak every report). Without SELECT, PostgREST cannot return the inserted
 row, so a plain insert can never hand back the `ref_code`. The SECURITY DEFINER
-function inserts and returns only that code.
+function inserts and returns only that code (`returns table (ref_code text)`).
 
 The photo is used for matching only — it is never uploaded and `image_url` is
 inserted as null. If the photo cannot be embedded within 8 seconds, the report is
 filed on text alone rather than failing.
-
-## Counter review of lost reports (`/staff/items`)
-
-US-44: the counter page opens with a reference-code lookup and the citywide queue
-of still-open lost reports, both above the held-items list. The lookup
-(`staff_lookup_lost_report`) is for a student or visitor who has the reference
-code on their receipt but lost the private close link. The queue
-(`staff_list_open_lost_reports`) lists every open report from every office,
-newest first, and projects only what it renders: reference code, date lost, area,
-description, the optional photo and the date filed. `contact_info` and
-`close_key` are never selected, and `lost_reports` still has no SELECT policy for
-any browser role.
-
-Closing from either path records a reason (`claimed`, `invalid`, `duplicate`, or
-`other` with a short note capped at 280 characters) through
-`staff_close_lost_report(ref_code, reason, note)`. The RPC checks the active
-office session again, updates only a row still `open`, and preserves the original
-audit fields of a report someone else already closed. A closed report drops out
-of `match_lost_reports`, so it stops flagging at intake. The queue has distinct
-loading, empty, error and retry states and is keyboard- and screen-reader-
-operable in both themes.
 
 ## Found-item reports (`/report/found`)
 
@@ -223,6 +201,52 @@ filed and the photo still stored — it simply matches on text alone.
 
 `found_reports.embedding` is nullable, so rows logged by hand without a vector
 remain valid.
+
+## Closing a lost report
+
+Closing is **staff-only** (issue #193, superseding US-33). A citizen closes a
+report by quoting their reference code at the Security Office counter; the
+office looks the report up and closes it from the counter panel on
+`/staff/items`:
+
+- `staff_lookup_lost_report(p_ref_code)` projects only the ref code, description,
+  area, date and status — never `contact_info`.
+- `staff_close_lost_report(p_ref_code, p_reason, p_note)` closes only an `open`
+  report, records `closed_at`, `closed_by = 'staff'`, the reason and the optional
+  note, and is idempotent for a report that is already closed. Both require a
+  signed-in active office or the `central_admin` claim.
+
+US-44 makes the reason mandatory: `claimed`, `invalid`, `duplicate`, or `other`
+with a short note (280 characters). The reason is stored in `close_reason` and
+`close_note`, both constrained by the table. A repeat close on a non-open report
+returns its existing status and never overwrites the first closure's audit
+fields.
+
+There is no public `/close-report` route, no close link and no `close_key`
+column. The US-33 public self-close RPC `close_lost_report_by_key` was dropped
+by `supabase/migrations/20261204120000_issue193_retire_public_close.sql`, which
+also removes the `close_key` column. Only the staff RPCs write `closed_by` now;
+the `'self'` value stays valid in the check so pre-#193 rows keep their original
+attribution instead of being rewritten. An
+old `/close-report?ref=…&key=…` link now falls through to the "Page not found"
+placeholder and closes nothing. Once a report is closed it is excluded from
+reverse matching by its `closed_at` guard.
+
+### Open lost reports queue (US-44)
+
+The held-items page also lists every still-open report across all counters,
+newest first. The queue is citywide on purpose: a report filed near one counter
+is just as likely to be closed at another. `staff_list_open_lost_reports()`
+projects only what the queue renders (reference code, date lost, area,
+description, the optional photo and the date filed) and selects neither
+`contact_info` nor any staff-only field; `lost_reports` still has no SELECT
+policy for browser roles.
+
+Each row closes through the same `staff_close_lost_report` call with its reason.
+The queue has distinct loading, empty, error and retry states, keeps the office's
+held-items list below it, and is usable by keyboard and screen reader in both
+themes. The reference-code lookup copy on the counter panel now says "Student or
+visitor" rather than "Citizen".
 
 ## Drop-off offices (`/offices`)
 
@@ -298,6 +322,23 @@ shelf or fridge, held only until the counter closes today, photo still required,
 escalate unclaimed food to the officer-in-charge for disposal under food-safety
 rules. Announcement drafts add a same-day holding notice in English and
 Filipino. Perishable titles, photos and categories stay visible publicly.
+
+## Dashboard search (`/staff/items`)
+
+US-42 adds one search box to the held-items page. Typing filters the
+already office-scoped list in the browser by title, category or reference code
+(`BS-…`); matching is case-insensitive and ignores surrounding whitespace, so
+clearing the box restores the full list without a reload. A complete
+lost-report code (`LR-…`) also calls `staffLookupLostReport` after a short
+debounce; a newer query aborts the older request. The result shows the same
+summary the counter already relies on (code, description, area, date lost and
+status) and can prefill the existing close panel, but never `contact_info`.
+Each held-item row keeps the office's own storage location and private
+verification notes (#205); they are never search keys, so typing a private mark
+cannot confirm that an item exists. Loading, empty, no-match, not-found and
+error states are separate.
+No office selector is involved: the held-items query keeps its
+`holding_office_id` and `status = 'held'` filters.
 
 ## Announcement drafts (US-24)
 
@@ -440,7 +481,7 @@ role is re-verified server-side on every admin action.
 ## Accessibility and QA checklist (landing page)
 
 - [x] Text contrast at least 4.5:1, non-text at least 3:1, in light and dark
-- [x] Tap targets at least 48x48px (color chips are 40px tall with a 48px hit area)
+- [x] Tap targets at least 48x48px
 - [x] No horizontal scroll at 360, 768 and 1280px
 - [x] Light and dark mode
 - [x] Icon-only buttons have `aria-label`; the photo preview has `alt`

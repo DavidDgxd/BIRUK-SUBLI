@@ -788,15 +788,9 @@ create table if not exists public.lost_reports (
     status text not null default 'open' check (
         status in ('open', 'resolved', 'closed_by_user', 'closed')
     ),
-    -- Bearer secret returned once with ref_code (US-33). Never projected to the
-    -- public; only close_lost_report_by_key reads it. The format is enforced by
-    -- the table so a manual insert cannot store a guessable key.
-    close_key text not null
-        default (
-            replace(gen_random_uuid()::text, '-', '')
-            || replace(gen_random_uuid()::text, '-', '')
-        )
-        check (close_key ~ '^[0-9a-f]{64}$'),
+    -- Closure is staff-only (issue #193): there is no public close_key. A
+    -- citizen closes a report by quoting the ref_code to a counter. 'self' is
+    -- kept only so pre-#193 rows retain their original attribution.
     closed_at timestamptz,
     closed_by text check (closed_by is null or closed_by in ('self', 'staff')),
     -- US-44: why staff closed the report. A self-close records none of these.
@@ -815,9 +809,6 @@ create index if not exists lost_reports_embedding_hnsw_idx
 on public.lost_reports using hnsw (embedding vector_cosine_ops);
 
 create index if not exists lost_reports_status_idx on public.lost_reports (status);
-
-create unique index if not exists lost_reports_close_key_idx
-on public.lost_reports (close_key);
 
 create index if not exists lost_reports_closed_at_idx
 on public.lost_reports (closed_at)
@@ -2591,11 +2582,11 @@ create policy "Staff can manage found reports"
 on public.found_reports for all to authenticated using (true);
 
 -- Lost Reports: Public can insert search alerts; only staff can view contacts.
--- There is deliberately no anon SELECT policy: contact_info is PII and
--- close_key is a bearer secret (US-33). The public reads only through the
--- SECURITY DEFINER submission receipt and keyed close RPC. Table SELECT is
--- revoked from authenticated too, so close_key is reachable only through
--- close_lost_report_by_key and never through PostgREST.
+-- There is deliberately no anon SELECT policy: contact_info is PII. The public
+-- reads only the SECURITY DEFINER submission receipt (the ref_code); closure
+-- is staff-only through the counter RPCs (issue #193). Table SELECT is revoked
+-- from authenticated too, so neither contact_info nor the report rows are
+-- reachable through PostgREST.
 create policy "Anyone can submit a lost report" 
 on public.lost_reports for insert to public with check (true);
 
@@ -2619,9 +2610,8 @@ on public.dismissed_matches for all to authenticated using (true);
 -- policy (contact_info is staff-visible PII, so an anon SELECT policy would
 -- leak every report). Without SELECT, PostgREST cannot return the inserted
 -- row, so an anonymous client can never read back the generated ref_code.
--- This SECURITY DEFINER function inserts and returns only the receipt: the
--- ref_code and the private close_key. That is the only time close_key leaves
--- the database (US-33).
+-- This SECURITY DEFINER function inserts and returns only the ref_code. There
+-- is no close_key or close link (issue #193): closure is staff-only.
 -- ============================================================================
 create or replace function public.submit_lost_report(
     p_description     text,
@@ -2633,14 +2623,13 @@ create or replace function public.submit_lost_report(
     p_text_embedding  vector(384) default null,
     p_image_embedding vector(512) default null
 )
-returns table (ref_code text, close_key text)
+returns table (ref_code text)
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
 declare
-    v_ref_code  text;
-    v_close_key text;
+    v_ref_code text;
 begin
     if p_description is null or btrim(p_description) = '' then
         raise exception 'A description is required.' using errcode = '22023';
@@ -2673,10 +2662,9 @@ begin
          p_embedding,
          p_text_embedding,
          p_image_embedding)
-    returning lost_reports.ref_code, lost_reports.close_key
-      into v_ref_code, v_close_key;
+    returning lost_reports.ref_code into v_ref_code;
 
-    return query select v_ref_code, v_close_key;
+    return query select v_ref_code;
 end;
 $$;
 
@@ -2689,74 +2677,11 @@ grant execute on function public.submit_lost_report(
 
 
 -- ============================================================================
--- 13b. PUBLIC SELF-CLOSE RPC (US-33)
+-- 13b. STAFF COUNTER CLOSE RPCS (issue #193)
 --
--- The ref_code and close_key are checked in one predicate. A valid ref_code
--- with a wrong key therefore follows exactly the same path as an unknown
--- ref_code: no lookup branch, no writes, and one identical error message.
--- ============================================================================
-create or replace function public.close_lost_report_by_key(
-    p_ref_code  text,
-    p_close_key text
-)
-returns table (ref_code text, status text, closed_at timestamptz)
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-    c_not_found constant text := 'Report not found or invalid close link.';
-    v_ref_code  text := upper(btrim(coalesce(p_ref_code, '')));
-    v_close_key text := btrim(coalesce(p_close_key, ''));
-    v_id        uuid;
-    v_status    text;
-    v_closed_at timestamptz;
-begin
-    if v_ref_code = '' or v_close_key = '' then
-        raise exception '%', c_not_found using errcode = 'P0002';
-    end if;
-
-    select lr.id, lr.status, lr.closed_at
-      into v_id, v_status, v_closed_at
-    from public.lost_reports lr
-    where lr.ref_code = v_ref_code
-      and lr.close_key = v_close_key
-    for update;
-
-    if not found then
-        raise exception '%', c_not_found using errcode = 'P0002';
-    end if;
-
-    -- Only 'open' may change. A retried confirmation is idempotent, and a
-    -- report the citizen already resolved keeps its status and audit fields.
-    if v_status <> 'open' then
-        return query select v_ref_code, v_status, v_closed_at;
-        return;
-    end if;
-
-    update public.lost_reports
-       set status = 'closed',
-           closed_at = timezone('utc'::text, now()),
-           closed_by = 'self'
-     where lost_reports.id = v_id
-       and lost_reports.status = 'open'
-    returning lost_reports.closed_at into v_closed_at;
-
-    return query select v_ref_code, 'closed'::text, v_closed_at;
-end;
-$$;
-
-revoke all on function public.close_lost_report_by_key(text, text) from public;
-grant execute on function public.close_lost_report_by_key(text, text)
-    to anon, authenticated;
-
-
--- ============================================================================
--- 13c. STAFF COUNTER CLOSE RPCS (US-33)
---
--- A citizen who lost the private link brings their ref_code to any office.
--- The caller must be a signed-in active office or the central admin, and the
--- projection never includes close_key.
+-- Closure is staff-only. A citizen brings their ref_code to any office; the
+-- caller must be a signed-in active office or the central admin, and the
+-- projection never includes contact_info. There is no public close RPC.
 -- ============================================================================
 create or replace function public.staff_lookup_lost_report(p_ref_code text)
 returns table (
@@ -2789,9 +2714,8 @@ begin
         return;
     end if;
 
-    -- The projection is the whole contract with the counter UI: no close_key
-    -- and no contact_info, so a compromised staff session cannot harvest PII
-    -- or close other citizens' reports with this call alone.
+    -- The projection is the whole contract with the counter UI: no contact_info,
+    -- so a compromised staff session cannot harvest PII with this call alone.
     return query
         select lr.ref_code,
                lr.description,
@@ -2812,8 +2736,8 @@ grant execute on function public.staff_lookup_lost_report(text) to authenticated
 --
 -- The counter queue is citywide: a report filed near one counter is just as
 -- likely to be closed at another, so the caller's office does not filter it.
--- The projection is the whole contract with the queue UI: no contact_info and
--- no close_key leave the database here.
+-- The projection is the whole contract with the queue UI: no contact_info
+-- leaves the database here.
 -- ============================================================================
 create or replace function public.staff_list_open_lost_reports()
 returns table (

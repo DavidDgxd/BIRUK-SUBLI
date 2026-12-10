@@ -357,8 +357,7 @@ async function fetchLegacy({
  * Embeds the text and/or photo with the AI service, then ranks held items with
  * the two-tower RPC. Text goes through the small English text tower and photos
  * through CLIP; the RPC fuses them instead of averaging disjoint embeddings.
- * The color filter is added to the text so it is embedded with the rest of the
- * description. Office and receipt-date filters are passed to the RPC so they
+ * Office and receipt-date filters are passed to the RPC so they
  * narrow the candidate set before the match limit applies; filtering the
  * returned page instead would hide valid older or other-office items whenever
  * the unfiltered top matches filled the limit.
@@ -372,7 +371,6 @@ async function fetchLegacy({
  */
 export async function searchItems({
   text,
-  color,
   photo,
   office,
   dateFrom,
@@ -380,12 +378,7 @@ export async function searchItems({
   expand,
   signal,
 }) {
-  const trimmed = (text ?? '').trim();
-  const needsColor =
-    color && !trimmed.toLowerCase().includes(color.toLowerCase());
-  const queryText = [needsColor ? color : '', trimmed]
-    .filter(Boolean)
-    .join(' ');
+  const queryText = (text ?? '').trim();
 
   const {
     text: textResult,

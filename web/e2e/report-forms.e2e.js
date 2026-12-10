@@ -249,7 +249,7 @@ test.describe('lost report date window (#189)', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify([{ ref_code: 'LR-0100', close_key: 'key' }]),
+        body: JSON.stringify([{ ref_code: 'LR-0100' }]),
       });
     });
 
@@ -295,5 +295,16 @@ test.describe('lost report date window (#189)', () => {
     // Changing the date clears the mark.
     await date.fill(localIso(0));
     await expect(date).not.toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
+test.describe('lost report contact hint (#193)', () => {
+  test('the contact field tells reporters what happens if they leave it empty', async ({
+    page,
+  }) => {
+    await openRoute(page, '/report/lost');
+    await expect(page.getByLabel('Contact information')).toHaveAccessibleDescription(
+      /If you leave this empty, we can.t contact you\. Check the search yourself, or ask at the counter with your LR- reference code\./,
+    );
   });
 });

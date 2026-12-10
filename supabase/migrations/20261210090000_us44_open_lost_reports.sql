@@ -6,8 +6,8 @@
 --
 -- The list RPC projects only what the queue renders: ref_code, date lost, area,
 -- description, the optional photo and the date filed. contact_info is
--- staff-visible PII and close_key is a bearer secret, so neither is selected;
--- the table still has no SELECT policy, which is why this stays an RPC.
+-- staff-visible PII and lost_reports has no SELECT policy, which is why this
+-- stays an RPC.
 
 alter table public.lost_reports
     add column if not exists close_reason text,
