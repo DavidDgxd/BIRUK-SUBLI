@@ -14,6 +14,7 @@ import Icon from '../components/Icon.jsx';
 import { listOfficeOptions } from '../lib/offices.js';
 import { BROWSE_PAGE_SIZE, listPublicItems } from '../lib/publicItems.js';
 import { searchItems } from '../lib/searchItems.js';
+import { useStaffAuth } from '../context/StaffAuthContext.jsx';
 
 const ERROR_COPY = {
   'ai-unreachable':
@@ -70,6 +71,9 @@ export default function SearchResults({ browse = false }) {
   const [params] = useSearchParams();
   const { state: locationState } = useLocation();
   const navigate = useNavigate();
+  // Staff and the central admin record items through intake, not the public
+  // lost report (#238), so only a signed-out visitor is offered that form.
+  const { status: staffStatus } = useStaffAuth();
   const q = (params.get('q') ?? '').trim();
   const office = (params.get('office') ?? '').trim();
   const dateFrom = readDate(params.get('from'));
@@ -516,7 +520,7 @@ export default function SearchResults({ browse = false }) {
                   <Icon name="search" />
                   Search again
                 </button>
-                {!hasFilters && (
+                {!hasFilters && staffStatus === 'unauthenticated' && (
                   <Link className="btn btn--quiet" to="/report/lost">
                     <Icon name="description" />
                     Report it lost
