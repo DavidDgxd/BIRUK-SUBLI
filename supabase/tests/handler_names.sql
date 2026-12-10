@@ -104,15 +104,20 @@ end $$;
 do $$
 declare
     v_long text := repeat('x', 81);
+    v_state text;
     v_item uuid;
     v_cash uuid := '55555555-5555-5555-5555-555555555502';
 begin
     -- Intake: missing, blank and over-long names rejected; a name is stored
     -- trimmed.
-    if pg_temp.intake_state(null) <> '22023' then raise exception 'intake without a name accepted'; end if;
-    if pg_temp.intake_state('   ') <> '22023' then raise exception 'intake with a blank name accepted'; end if;
-    if pg_temp.intake_state(v_long) <> '22023' then raise exception 'intake with an over-long name accepted'; end if;
-    if pg_temp.intake_state('  Rosa Reyes  ') <> 'ok' then raise exception 'intake with a name rejected'; end if;
+    v_state := pg_temp.intake_state(null);
+    if v_state <> '22023' then raise exception 'intake without a name accepted (state=%)', v_state; end if;
+    v_state := pg_temp.intake_state('   ');
+    if v_state <> '22023' then raise exception 'intake with a blank name accepted (state=%)', v_state; end if;
+    v_state := pg_temp.intake_state(v_long);
+    if v_state <> '22023' then raise exception 'intake with an over-long name accepted (state=%)', v_state; end if;
+    v_state := pg_temp.intake_state('  Rosa Reyes  ');
+    if v_state <> 'ok' then raise exception 'intake with a name rejected (state=%)', v_state; end if;
     if not exists (select 1 from public.items where received_by_name = 'Rosa Reyes') then
         raise exception 'received-by name not stored trimmed';
     end if;
