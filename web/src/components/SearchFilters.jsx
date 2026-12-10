@@ -1,61 +1,50 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import Icon from './Icon.jsx';
 
 /*
  * Narrowing controls for the public search results (US-20).
  *
  * The applied values live in the URL (`office`, `from`, `to`) so a filtered
- * result page can be refreshed or shared. This form keeps a draft until the
- * user applies it, which lets them set both ends of the date range without
- * firing a search on every keystroke.
+ * result page can be refreshed or shared. The results page owns the draft
+ * shown here, so the search bar can apply filters that were set but not yet
+ * applied (#232); otherwise pressing Search would drop dates still on screen.
  */
 export default function SearchFilters({
   offices,
   office,
   dateFrom,
   dateTo,
+  draft,
+  error,
+  onDraftChange,
   onApply,
   onClear,
+  focusToken = 0,
 }) {
-  const [draft, setDraft] = useState({ office, dateFrom, dateTo });
-  const [error, setError] = useState('');
-
   const titleId = useId();
   const officeId = useId();
   const fromId = useId();
   const toId = useId();
   const hintId = useId();
   const errorId = useId();
+  const fromRef = useRef(null);
 
-  // The URL is the source of truth: a Clear, Back or shared link must reset the
-  // draft to what is actually being applied.
+  // The search bar asks for the date field when it blocks a search on an
+  // impossible range, so the error is reached, not only announced.
   useEffect(() => {
-    setDraft({ office, dateFrom, dateTo });
-  }, [office, dateFrom, dateTo]);
+    if (focusToken > 0) fromRef.current?.focus();
+  }, [focusToken]);
 
   const hasApplied = Boolean(office || dateFrom || dateTo);
   const describedBy = error ? `${hintId} ${errorId}` : hintId;
 
   function update(field, value) {
-    setDraft((current) => ({ ...current, [field]: value }));
-    if (error) setError('');
+    onDraftChange({ ...draft, [field]: value });
   }
 
   function handleSubmit(event) {
     event.preventDefault();
-
-    if (draft.dateFrom && draft.dateTo && draft.dateFrom > draft.dateTo) {
-      setError('The start date must be on or before the end date.');
-      return;
-    }
-
-    onApply(draft);
-  }
-
-  function handleClear() {
-    setDraft({ office: '', dateFrom: '', dateTo: '' });
-    setError('');
-    onClear();
+    onApply();
   }
 
   return (
@@ -95,6 +84,7 @@ export default function SearchFilters({
           </label>
           <input
             id={fromId}
+            ref={fromRef}
             className="field__control"
             type="date"
             value={draft.dateFrom}
@@ -129,7 +119,7 @@ export default function SearchFilters({
           <button
             type="button"
             className="btn btn--quiet"
-            onClick={handleClear}
+            onClick={onClear}
             disabled={!hasApplied && !draft.office && !draft.dateFrom && !draft.dateTo}
           >
             <Icon name="close" size={17} />

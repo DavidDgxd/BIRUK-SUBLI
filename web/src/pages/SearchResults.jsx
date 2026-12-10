@@ -152,15 +152,59 @@ export default function SearchResults({ browse = false }) {
     return () => controller.abort();
   }, [hasQuery, browse]);
 
-  function applyFilters(next) {
-    const nextParams = new URLSearchParams(params);
+  // The filter panel's unapplied values. The URL is the source of truth, so a
+  // Clear, Back or shared link resets the draft to what is actually applied.
+  const [filterDraft, setFilterDraft] = useState({ office, dateFrom, dateTo });
+  const [filterError, setFilterError] = useState('');
+  const [filterFocusToken, setFilterFocusToken] = useState(0);
+  useEffect(() => {
+    setFilterDraft({ office, dateFrom, dateTo });
+    setFilterError('');
+  }, [office, dateFrom, dateTo]);
 
+  function changeFilterDraft(next) {
+    setFilterDraft(next);
+    setFilterError('');
+  }
+
+  // Returns false, and shows the error, when the draft range is impossible.
+  function checkFilterDraft() {
+    const { dateFrom: from, dateTo: to } = filterDraft;
+    if (from && to && from > to) {
+      setFilterError('The start date must be on or before the end date.');
+      return false;
+    }
+    return true;
+  }
+
+  function submitFilters() {
+    if (checkFilterDraft()) applyFilters(filterDraft);
+  }
+
+  // Pressing Search must not drop filters that are on screen but were never
+  // applied (#232), so the search bar applies the draft along with the text.
+  function includePendingFilters(nextParams) {
+    if (!checkFilterDraft()) {
+      setFilterFocusToken((token) => token + 1);
+      return false;
+    }
+    writeFilters(nextParams, filterDraft);
+    return true;
+  }
+
+  function writeFilters(nextParams, next) {
     if (next.office) nextParams.set('office', next.office);
     else nextParams.delete('office');
     if (next.dateFrom) nextParams.set('from', next.dateFrom);
     else nextParams.delete('from');
     if (next.dateTo) nextParams.set('to', next.dateTo);
     else nextParams.delete('to');
+  }
+
+  function applyFilters(next) {
+    const nextParams = new URLSearchParams(params);
+
+    writeFilters(nextParams, next);
     if (browse) nextParams.delete('page');
 
     const pathname = browse ? '/browse' : '/search';
@@ -181,7 +225,10 @@ export default function SearchResults({ browse = false }) {
   }
 
   function clearFilters() {
-    applyFilters({ office: '', dateFrom: '', dateTo: '' });
+    const empty = { office: '', dateFrom: '', dateTo: '' };
+    setFilterDraft(empty);
+    setFilterError('');
+    applyFilters(empty);
   }
 
   // A pushed history entry, so Back returns to the other wording.
@@ -275,6 +322,7 @@ export default function SearchResults({ browse = false }) {
                 initialQuery={q}
                 initialPhoto={photo}
                 focusToken={focusToken}
+                onBeforeSearch={includePendingFilters}
               />
             )}
             {hasQuery && photo && (
@@ -305,8 +353,12 @@ export default function SearchResults({ browse = false }) {
               office={office}
               dateFrom={dateFrom}
               dateTo={dateTo}
-              onApply={applyFilters}
+              draft={filterDraft}
+              error={filterError}
+              onDraftChange={changeFilterDraft}
+              onApply={submitFilters}
               onClear={clearFilters}
+              focusToken={filterFocusToken}
             />
           )}
 
