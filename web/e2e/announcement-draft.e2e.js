@@ -275,6 +275,7 @@ test('a dismissed caption never reaches the announcement draft (#230)', async ({
   await page
     .getByLabel('Private verification notes')
     .fill('Blue lining, card slot in front.');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   const draft = page.getByRole('region', { name: 'Announcement draft' });
@@ -327,6 +328,7 @@ test('an accepted caption is reused by the announcement draft (#230)', async ({
   await page
     .getByLabel('Private verification notes')
     .fill('Blue lining, card slot in front.');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   const draft = page.getByRole('region', { name: 'Announcement draft' });
@@ -376,6 +378,7 @@ test('keeps the full caption when the auto-filled name is kept (#252 review)', a
   await page
     .getByLabel('Private verification notes')
     .fill('Blue lining, card slot in front.');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   const draft = page.getByRole('region', { name: 'Announcement draft' });
