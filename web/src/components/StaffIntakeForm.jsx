@@ -6,11 +6,13 @@ import LostReportFlags from './LostReportFlags.jsx';
 import { captionImage, captionImageFromUrlOrNull } from '../lib/aiService.js';
 import {
   captionForSubmission,
+  captionOutcomeFor,
   captionSource,
   shouldApplyCaption,
   truncateAtWordBoundary,
 } from '../lib/captionSuggestion.js';
 import { submitStaffCustody, validateCashFinderDetails, cashRewardDate } from '../lib/staffIntake.js';
+import { validateHandlerName } from '../lib/handlerName.js';
 import { CATEGORIES, categoryHandling } from '../lib/categories.js';
 import { intakePrefillFromReport } from '../lib/foundReports.js';
 import { ACCEPTED_IMAGE_TYPES, MAX_SOURCE_BYTES } from '../lib/storage.js';
@@ -88,6 +90,8 @@ export default function StaffIntakeForm({
   const [cashAmount, setCashAmount] = useState('');
   const [finderName, setFinderName] = useState('');
   const [finderContact, setFinderContact] = useState('');
+  const [receivedByName, setReceivedByName] = useState('');
+  const [receivedByError, setReceivedByError] = useState('');
   const [cashErrors, setCashErrors] = useState({});
   const [photo, setPhoto] = useState(null); // { file, url, existingUrl, label }
   const [prefill, setPrefill] = useState(null);
@@ -108,6 +112,7 @@ export default function StaffIntakeForm({
   const cashRef = useRef(null);
   const finderRef = useRef(null);
   const finderContactRef = useRef(null);
+  const receivedByRef = useRef(null);
   const fileInputRef = useRef(null);
   const uploadButtonRef = useRef(null);
   const receiptRef = useRef(null);
@@ -117,6 +122,7 @@ export default function StaffIntakeForm({
   const captionControllerRef = useRef(null);
   const titleValueRef = useRef('');
   const autoFilledCaptionRef = useRef('');
+  const captionDismissedRef = useRef(false);
 
   const titleId = useId();
   const titleHintId = useId();
@@ -134,6 +140,9 @@ export default function StaffIntakeForm({
   const finderContactId = useId();
   const finderContactHintId = useId();
   const finderContactErrorId = useId();
+  const receivedById = useId();
+  const receivedByHintId = useId();
+  const receivedByErrorId = useId();
   const photoId = useId();
   const errorId = useId();
 
@@ -174,6 +183,7 @@ export default function StaffIntakeForm({
 
     const source = captionSource(photo);
     if (!source) {
+      captionDismissedRef.current = false;
       setCaptionSuggestion(null);
       setCaptionAccepted(false);
       // Capture the auto-filled text before clearing the ref: the state
@@ -190,6 +200,7 @@ export default function StaffIntakeForm({
 
     const controller = new AbortController();
     captionControllerRef.current = controller;
+    captionDismissedRef.current = false;
     setCaptionSuggestion({ status: 'loading' });
     setCaptionAccepted(false);
 
@@ -261,6 +272,7 @@ export default function StaffIntakeForm({
 
     const values = intakePrefillFromReport(prefillReport);
     captionControllerRef.current?.abort();
+    captionDismissedRef.current = false;
     autoFilledCaptionRef.current = '';
     titleValueRef.current = values.title;
     setCaptionSuggestion(null);
@@ -311,6 +323,7 @@ export default function StaffIntakeForm({
 
   function applyCaptionSuggestion() {
     if (captionSuggestion?.status !== 'ready') return;
+    captionDismissedRef.current = false;
     autoFilledCaptionRef.current = captionSuggestion.text;
     titleValueRef.current = captionSuggestion.text;
     setTitle(captionSuggestion.text);
@@ -320,6 +333,7 @@ export default function StaffIntakeForm({
 
   function dismissCaptionSuggestion() {
     captionControllerRef.current?.abort();
+    captionDismissedRef.current = true;
     setCaptionAccepted(false);
     setCaptionSuggestion(null);
     const autoFilled = autoFilledCaptionRef.current;
@@ -332,6 +346,7 @@ export default function StaffIntakeForm({
   async function handleSubmit(event) {
     event.preventDefault();
     if (status === 'submitting') return;
+    setReceivedByError('');
 
     const trimmedTitle = title.trim();
     const trimmedStorage = storageLocation.trim();
@@ -367,6 +382,13 @@ export default function StaffIntakeForm({
       dateRef.current?.focus();
       return;
     }
+    // US-43: whoever is on shift records their own name; never pre-filled.
+    const handlerError = validateHandlerName(receivedByName);
+    if (handlerError) {
+      setReceivedByError(handlerError);
+      receivedByRef.current?.focus();
+      return;
+    }
     if (isCash) {
       const finderErrors = validateCashFinderDetails({
         category,
@@ -394,10 +416,18 @@ export default function StaffIntakeForm({
 
     const controller = new AbortController();
     controllerRef.current = controller;
+    // Auto-filled and kept unchanged also counts as accepted, so the full
+    // caption reaches the draft instead of only the shortened Item Name.
     const acceptedCaption = captionForSubmission(
       captionSuggestion,
-      captionAccepted,
+      captionAccepted || suggestionApplied,
     );
+    const captionOutcome = captionOutcomeFor({
+      suggestion: captionSuggestion,
+      accepted: captionAccepted,
+      dismissed: captionDismissedRef.current,
+      title: trimmedTitle,
+    });
     try {
       const result = await submitStaffCustody({
         officeId: office.id,
@@ -409,6 +439,7 @@ export default function StaffIntakeForm({
         cashAmount,
         finderName,
         finderContact,
+        receivedByName: receivedByName.trim(),
         photo: photo.file,
         photoUrl: photo.existingUrl,
         foundReportId: prefill?.reportId ?? null,
@@ -426,8 +457,10 @@ export default function StaffIntakeForm({
         officeName: office.name,
         counterHours: office.counterHours ?? '',
         staffEmail,
+        receivedByName: receivedByName.trim(),
         aiCaption: acceptedCaption,
         aiCaptionTl: acceptedCaption ? captionSuggestion?.textTl ?? null : null,
+        captionOutcome,
         isCash,
         photoFile: photo.file ?? null,
         photoUrl: result.imageUrl,
@@ -453,6 +486,7 @@ export default function StaffIntakeForm({
 
   function startAnother() {
     captionControllerRef.current?.abort();
+    captionDismissedRef.current = false;
     autoFilledCaptionRef.current = '';
     titleValueRef.current = '';
     setCaptionSuggestion(null);
@@ -466,6 +500,8 @@ export default function StaffIntakeForm({
     setCashAmount('');
     setFinderName('');
     setFinderContact('');
+    setReceivedByName('');
+    setReceivedByError('');
     setCashErrors({});
     setPhoto(null);
     setPrefill(null);
@@ -508,6 +544,7 @@ export default function StaffIntakeForm({
       ['Category', current.category],
       ['Storage location', current.storageLocation],
       ['Date received', current.dateReceived],
+      ['Received by', current.receivedByName],
       ...(current.isCash && current.rewardDate
         ? [['Reward date', current.rewardDate]]
         : []),
@@ -547,10 +584,10 @@ export default function StaffIntakeForm({
     return (
       <section className="state state--success receipt-panel" role="status">
         <h2 className="state__title" tabIndex={-1} ref={receiptRef}>
-          Item taken into custody
+          Item received at the {receipt.officeName}
         </h2>
         <p className="state__text">
-          The item is recorded at the {receipt.officeName} and can now be
+          The item was received at the {receipt.officeName} and can now be
           searched for. Give the reference code below to the finder.
         </p>
         <p className="receipt" ref={refCodeRef}>
@@ -573,6 +610,10 @@ export default function StaffIntakeForm({
           <div className="receipt-details__row">
             <dt>Date received</dt>
             <dd>{receipt.dateReceived}</dd>
+          </div>
+          <div className="receipt-details__row">
+            <dt>Received by</dt>
+            <dd>{receipt.receivedByName}</dd>
           </div>
           {receipt.isCash && receipt.rewardDate && (
             <div className="receipt-details__row">
@@ -598,6 +639,7 @@ export default function StaffIntakeForm({
             category: receipt.category,
             aiCaption: receipt.aiCaption,
             aiCaptionTl: receipt.aiCaptionTl,
+            captionOutcome: receipt.captionOutcome,
             officeName: receipt.officeName,
             counterHours: receipt.counterHours,
             isCash: receipt.isCash,
@@ -949,6 +991,42 @@ export default function StaffIntakeForm({
             if (error) setError('');
           }}
         />
+      </div>
+
+      <div className="field">
+        <label className="field__label" htmlFor={receivedById}>
+          Received by
+        </label>
+        <input
+          id={receivedById}
+          ref={receivedByRef}
+          className="field__control"
+          type="text"
+          value={receivedByName}
+          onChange={(event) => {
+            setReceivedByName(event.target.value);
+            if (receivedByError) setReceivedByError('');
+          }}
+          autoComplete="off"
+          maxLength={80}
+          required
+          aria-describedby={
+            receivedByError
+              ? `${receivedByHintId} ${receivedByErrorId}`
+              : receivedByHintId
+          }
+          aria-invalid={receivedByError ? 'true' : undefined}
+        />
+        <p className="field__hint" id={receivedByHintId}>
+          Your name is recorded with the item so the office knows who
+          received it. Type your own name — it is not saved for the next
+          entry.
+        </p>
+        {receivedByError && (
+          <p className="field__error" id={receivedByErrorId} role="alert">
+            {receivedByError}
+          </p>
+        )}
       </div>
 
       {isCash && (

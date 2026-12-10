@@ -62,6 +62,10 @@ export function PayoutReceipt({ payout }) {
           <dd>{formatPeso(payout.amount) ?? 'Amount on record'}</dd>
         </div>
         <div>
+          <dt>Paid out by</dt>
+          <dd>{payout.paidOutByName ?? 'Not recorded'}</dd>
+        </div>
+        <div>
           <dt>Recorded by</dt>
           <dd>{payout.staff ?? 'This office'}</dd>
         </div>
@@ -93,6 +97,10 @@ export function ReleaseRecord({ release, ownerClaim }) {
         </div>
         <div>
           <dt>Released by</dt>
+          <dd>{release.handlerName ?? 'Not recorded'}</dd>
+        </div>
+        <div>
+          <dt>Releasing office</dt>
           <dd>{release.staff ?? 'This office'}</dd>
         </div>
         <div>

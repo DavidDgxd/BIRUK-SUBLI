@@ -78,13 +78,14 @@ async function completeIntake(page) {
   await page.getByLabel('Item Name').fill('Black folding umbrella');
   await page.getByLabel('Category').selectOption('General');
   await page.getByLabel('Storage location').fill('Locker 3, Bin A');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   // #212: the caption fills Item Name only, so the notes are typed.
   await page
     .getByLabel('Private verification notes')
     .fill('Wooden handle, small tear near the canopy.');
   await page.getByRole('button', { name: 'Take into custody' }).click();
   await expect(
-    page.getByRole('heading', { name: 'Item taken into custody' }),
+    page.getByRole('heading', { name: 'Item received at the University of Baguio Security Office' }),
   ).toBeVisible();
 }
 

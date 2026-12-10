@@ -30,6 +30,7 @@ HELPERS = (
     "public.mask_public_similarity(float, text, boolean)",
     "public.mask_public_image_similarity(float, text, boolean)",
     "public.search_tokens(text)",
+    "public.is_valid_contact(text)",
 )
 PUBLIC_RPCS = (
     "match_items",
@@ -52,7 +53,12 @@ def read(path):
     return re.sub(r"\s+", " ", body).strip().lower()
 
 
-MIGRATION_SQL = read(MIGRATION)
+# is_valid_contact arrived with the #231 contact-format migration, which
+# carries its own revoke; the chain reads like a fresh sequential apply.
+CONTACT_MIGRATION = sorted(
+    (ROOT / "supabase" / "migrations").glob("*_issue231_contact_format.sql")
+)[0]
+MIGRATION_SQL = read(MIGRATION) + " " + read(CONTACT_MIGRATION)
 SCHEMA_SQL = read(SCHEMA)
 TEST_SQL = read(SQL_TEST)
 
@@ -68,9 +74,14 @@ class Migration(unittest.TestCase):
             )
 
     def test_has_exactly_one_revoke_per_helper(self):
-        self.assertEqual(
-            MIGRATION_SQL.count("revoke all on function"), len(HELPERS)
-        )
+        # The concatenated chain also revokes the save RPCs in the contact
+        # migration, so count per helper rather than across the whole file.
+        for helper in HELPERS:
+            self.assertEqual(
+                MIGRATION_SQL.count(f"revoke all on function {helper.lower()}"),
+                1,
+                helper,
+            )
 
     def test_never_revokes_a_public_rpc(self):
         for rpc in PUBLIC_RPCS:

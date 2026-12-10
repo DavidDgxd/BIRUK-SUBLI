@@ -25,6 +25,11 @@ TWO_TOWER_SQL = (
 RETIRE_SQL = (
     ROOT / "supabase" / "migrations" / "20261204120000_issue193_retire_public_close.sql"
 )
+# Issue #231 adds the contact-format guard to submit_lost_report. Found by
+# name, not timestamp: the timestamp is renamed at merge time (#215 review).
+CONTACT_SQL = sorted(
+    (ROOT / "supabase" / "migrations").glob("*_issue231_contact_format.sql")
+)[0]
 # US-34 adds 'paid_to_finder' to the same custody exclusion list.
 US34_SEARCH_SQL = (
     ROOT / "supabase" / "migrations" / "20261129140000_us34_exclude_payout_from_search.sql"
@@ -72,6 +77,7 @@ MIGRATION_STAFF = read(STAFF_SQL)
 MIGRATION_FLOOR = read(FLOOR_SQL)
 MIGRATION_RETIRE = read(RETIRE_SQL)
 MIGRATION_US44 = read(US44_SQL)
+MIGRATION_CONTACT = read(CONTACT_SQL)
 SCHEMA = read(SCHEMA_SQL)
 FUNCTIONS = (
     "submit_lost_report",
@@ -338,8 +344,8 @@ class StaffCloseReason(unittest.TestCase):
 
 class SchemaMirror(unittest.TestCase):
     def test_ai_service_schema_matches_the_migrations(self):
-        # Retire runs last so its submit_lost_report / staff RPCS win, exactly
-        # as a fresh sequential apply would.
+        # The contact-format migration runs last so its submit_lost_report
+        # wins, exactly as a fresh sequential apply would.
         migrations = (
             MIGRATION_CLOSE_KEY
             + " "
@@ -354,6 +360,8 @@ class SchemaMirror(unittest.TestCase):
             + MIGRATION_RETIRE
             + " "
             + MIGRATION_US44
+            + " "
+            + MIGRATION_CONTACT
         )
         for name in FUNCTIONS:
             self.assertEqual(

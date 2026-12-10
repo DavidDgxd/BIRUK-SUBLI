@@ -13,6 +13,21 @@ function formatReceivedDate(value) {
   }).format(date);
 }
 
+/**
+ * Words for an applied received-date range (#239), e.g. "from 1 Nov 2026 to
+ * 3 Nov 2026", or '' when no date is applied.
+ */
+export function describeReceivedRange(from, to) {
+  const start = formatReceivedDate(from);
+  const end = formatReceivedDate(to);
+  if (start && end) {
+    return from === to ? `on ${start}` : `from ${start} to ${end}`;
+  }
+  if (start) return `on or after ${start}`;
+  if (end) return `on or before ${end}`;
+  return '';
+}
+
 function HeldItemRow({ item }) {
   const received = formatReceivedDate(item.date_received);
 
@@ -52,17 +67,19 @@ function HeldItemRow({ item }) {
   );
 }
 
-function HeldItemsList({ items, officeName, query }) {
+function HeldItemsList({ items, officeName, query, range = '' }) {
+  const received = range ? ` received ${range}` : '';
   const label = query
-    ? `Held items matching ${query}`
-    : `Items held at ${officeName ?? 'your office'}`;
+    ? `Held items matching ${query}${received}`
+    : range
+      ? `Held items${received}`
+      : `Items held at ${officeName ?? 'your office'}`;
+  const count = `${items.length} held ${items.length === 1 ? 'item' : 'items'}`;
 
   return (
     <section className="staff-items" aria-label={label}>
       <p className="results__count" role="status">
-        {query
-          ? `${items.length} held ${items.length === 1 ? 'item' : 'items'} matching “${query}”`
-          : `${items.length} held ${items.length === 1 ? 'item' : 'items'}`}
+        {query ? `${count} matching “${query}”${received}` : `${count}${received}`}
       </p>
       <ul className="staff-items__list">
         {items.map((item) => (
@@ -83,6 +100,8 @@ export default function StaffSearchResults({
   items,
   matches = [],
   query = '',
+  receivedFrom = '',
+  receivedTo = '',
   loading = false,
   loadError = '',
   lostCode = false,
@@ -96,10 +115,16 @@ export default function StaffSearchResults({
   const lostHeadingId = useId();
   const cleanQuery = query.trim();
   const hasQuery = cleanQuery.length > 0;
+  // Only an applied, valid range arrives here; the page drops an invalid one.
+  const range = describeReceivedRange(receivedFrom, receivedTo);
+  const hasFilter = hasQuery || Boolean(range);
   const lostBusy = lostCode && (lostStatus === 'idle' || lostStatus === 'loading');
   const lostFound = lostCode && lostStatus === 'found' && lostReport;
+  // An office that holds nothing keeps its empty state when only dates are
+  // set: the dates did not exclude anything, there was nothing to show.
   const showNoMatch =
-    hasQuery &&
+    hasFilter &&
+    (hasQuery || items?.length > 0) &&
     !loading &&
     !loadError &&
     matches.length === 0 &&
@@ -149,15 +174,16 @@ export default function StaffSearchResults({
         </section>
       )}
 
-      {!loading && !loadError && !hasQuery && items?.length > 0 && (
+      {!loading && !loadError && !hasFilter && items?.length > 0 && (
         <HeldItemsList items={items} officeName={officeName} />
       )}
 
-      {!loading && !loadError && hasQuery && matches.length > 0 && (
+      {!loading && !loadError && hasFilter && matches.length > 0 && (
         <HeldItemsList
           items={matches}
           officeName={officeName}
           query={cleanQuery}
+          range={range}
         />
       )}
 
@@ -242,8 +268,11 @@ export default function StaffSearchResults({
         <section className="state" role="status">
           <h3 className="state__title">No matches found</h3>
           <p className="state__text">
-            No held item matches “{cleanQuery}”. Try a title, category or
-            BS- reference code.
+            {!range
+              ? `No held item matches “${cleanQuery}”. Try a title, category or BS- reference code.`
+              : hasQuery
+                ? `No held item matching “${cleanQuery}” was received ${range}. Try a wider date range or a different search.`
+                : `No held item was received ${range}. Try a wider date range.`}
           </p>
         </section>
       )}

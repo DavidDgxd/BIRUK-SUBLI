@@ -65,6 +65,7 @@ async function mockReport(page, onConvert = () => {}) {
 async function fillRequiredFields(page) {
   await page.getByLabel('Category').selectOption('General');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   // #212: the caption fills Item Name only, so the notes must be typed.
   await page
     .getByLabel('Private verification notes')

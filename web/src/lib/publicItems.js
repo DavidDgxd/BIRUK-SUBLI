@@ -29,8 +29,12 @@ export async function listPublicItems({ page = 1, pageSize = BROWSE_PAGE_SIZE, o
     p_limit: size + 1, p_offset: browseOffset(page, size), p_office: office || null, p_date_from: dateFrom || null, p_date_to: dateTo || null,
   }).abortSignal(signal);
   if (error) throw new PublicItemsError(error.message);
-  const rows = (data ?? []).map(normalizePublicItem);
-  return { items: rows.slice(0, size), hasNext: rows.length > size };
+  const raw = data ?? [];
+  // list_public_items already leaves cash out (#237); this guards a stale RPC.
+  const rows = raw.slice(0, size)
+    .filter((row) => !isCashItem({ category: row?.category, isCash: row?.is_cash }))
+    .map(normalizePublicItem);
+  return { items: rows, hasNext: raw.length > size };
 }
 export async function listRecentItems({ limit = RECENT_ITEM_LIMIT, signal } = {}) {
   const { items } = await listPublicItems({ page: 1, pageSize: limit, signal });

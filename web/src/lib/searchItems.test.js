@@ -624,21 +624,14 @@ describe('searchItems confidence tiers', () => {
         query_text: 'wallet',
       }),
     );
-    expect(result.best.map((item) => item.id)).toEqual([
-      'general',
-      'cash',
-      'cash-flag',
-      'doc',
-      'legacy',
-    ]);
+    // Cash is never a public result (#237), even from a stale RPC.
+    expect(result.best.map((item) => item.id)).toEqual(['general', 'doc', 'legacy']);
     expect(result.best[0]).toMatchObject({ title: 'Blue umbrella', category: 'General', image_url: 'u.jpg' });
-    expect(result.best[1]).toMatchObject({ title: 'Cash', category: 'Cash', image_url: null });
-    expect(result.best[2]).toMatchObject({ title: 'Cash', category: 'Cash', image_url: null });
-    expect(result.best[3]).toMatchObject({ title: 'Documents / IDs', category: 'Documents / IDs', image_url: null });
-    expect(result.best[4]).toMatchObject({ title: 'Documents / IDs', category: 'Document/ID', image_url: null });
+    expect(result.best[1]).toMatchObject({ title: 'Documents / IDs', category: 'Documents / IDs', image_url: null });
+    expect(result.best[2]).toMatchObject({ title: 'Documents / IDs', category: 'Document/ID', image_url: null });
   });
 
-  it('masks Cash and Documents / IDs from two-tower and hybrid responses', async () => {
+  it('drops Cash and masks Documents / IDs from two-tower and hybrid responses', async () => {
     const signal = new AbortController().signal;
     rpc.mockReturnValueOnce(resolvedRpc({
       data: [
@@ -647,8 +640,8 @@ describe('searchItems confidence tiers', () => {
       ],
     }));
     const twoTower = await searchItems({ text: 'wallet', signal });
-    expect(twoTower.best[0]).toMatchObject({ title: 'Cash', category: 'Cash', image_url: null });
-    expect(twoTower.best[1]).toMatchObject({ title: 'Documents / IDs', image_url: null });
+    expect(twoTower.best.map((item) => item.id)).toEqual(['doc']);
+    expect(twoTower.best[0]).toMatchObject({ title: 'Documents / IDs', image_url: null });
 
     embedQuery.mockRejectedValue(new Error('text tower offline'));
     rpc.mockReturnValueOnce(resolvedRpc({

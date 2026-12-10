@@ -37,6 +37,7 @@ export function mapCustodyRecord(row) {
         receiptNumber: row.finder_payout_receipt_no ?? '',
         amount: amount(row.finder_payout_amount),
         staff: row.finder_payout_office_name ?? null,
+        paidOutByName: row.finder_payout_by_name ?? null,
         at: row.finder_payout_at,
       }
     : null;
@@ -45,6 +46,7 @@ export function mapCustodyRecord(row) {
         claimantName: row.claimant_name ?? '',
         idLast4: row.claimant_id_last4 ?? '',
         staff: row.releasing_office_name ?? null,
+        handlerName: row.released_by_name ?? null,
         at: row.released_at,
       }
     : null;
@@ -65,6 +67,7 @@ export function mapCustodyRecord(row) {
     category: row.category,
     status: row.status,
     holdingOfficeName: row.holding_office_name,
+    receivedByName: row.received_by_name ?? null,
     payout,
     release,
     ownerClaim,

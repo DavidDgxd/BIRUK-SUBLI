@@ -35,6 +35,7 @@ create table public.offices (
 \ir ../migrations/20261129170000_login_history_bucketed_rate_limit.sql
 \ir ../migrations/20261130010000_login_history_prune_audit.sql
 \ir ../migrations/20261130030000_login_attempt_ip_first_buckets.sql
+\ir ../migrations/20261204121000_login_history_retention_pagination.sql
 
 create function pg_temp.from_ip(p_header text) returns void language sql as $$
     select set_config('request.headers',
@@ -194,6 +195,112 @@ begin
     perform public.record_login_attempt('prune-trigger@example.com', 'failed', 'invalid_credentials');
     if exists (select 1 from public.login_attempt_buckets where bucket = 'ip:stale') then
         raise exception 'stale bucket windows were not pruned';
+    end if;
+end $$;
+
+-- #208: fixed 30-day retention and 10-row pages. The trigger is disabled
+-- while old rows are planted, so the read path can be shown to hide them even
+-- when the prune has not run yet.
+do $$
+declare
+    v_rows bigint;
+    v_total bigint;
+    v_label text;
+begin
+    delete from public.login_history;
+
+    -- The admin guard reads the same claim PostgREST sets.
+    perform set_config(
+        'request.jwt.claims',
+        json_build_object(
+            'app_metadata', json_build_object('role', 'central_admin')
+        )::text,
+        true
+    );
+
+    alter table public.login_history
+        disable trigger login_history_retention_30d;
+
+    insert into public.login_history (occurred_at, account_label, role, status)
+    select now() - make_interval(mins => g), 'page-' || g, 'office_staff', 'success'
+      from generate_series(0, 24) g;
+
+    insert into public.login_history (occurred_at, account_label, role, status)
+    values
+      (now() - interval '30 days' + interval '1 minute',
+       'boundary-kept', 'office_staff', 'success'),
+      (now() - interval '31 days',
+       'boundary-old', 'office_staff', 'success');
+
+    -- Page 1: ten newest rows, with the whole result counted on every row.
+    select count(*), min(total_count) into v_rows, v_total
+      from public.admin_list_login_history(p_limit => 10, p_offset => 0);
+    if v_rows <> 10 or v_total <> 26 then
+        raise exception '#208 page 1 returned % rows, total %', v_rows, v_total;
+    end if;
+
+    select account_label into v_label
+      from public.admin_list_login_history(p_limit => 1, p_offset => 0);
+    if v_label <> 'page-0' then
+        raise exception '#208 newest row was % not page-0', v_label;
+    end if;
+
+    -- Last page holds the remaining six rows.
+    select count(*), min(total_count) into v_rows, v_total
+      from public.admin_list_login_history(p_limit => 10, p_offset => 20);
+    if v_rows <> 6 or v_total <> 26 then
+        raise exception '#208 last page returned % rows, total %', v_rows, v_total;
+    end if;
+
+    -- Past the last page is an empty page, not an error.
+    select count(*) into v_rows
+      from public.admin_list_login_history(p_limit => 10, p_offset => 30);
+    if v_rows <> 0 then
+        raise exception '#208 past-end page returned % rows', v_rows;
+    end if;
+
+    -- 30/31-day boundary: the 31-day row is never returned, even by search,
+    -- while the row just inside the window is.
+    select count(*) into v_rows
+      from public.admin_list_login_history(p_search => 'boundary-old');
+    if v_rows <> 0 then
+        raise exception '#208 returned a row older than 30 days';
+    end if;
+    select count(*) into v_rows
+      from public.admin_list_login_history(p_search => 'boundary-kept');
+    if v_rows <> 1 then
+        raise exception '#208 hid a row inside the 30-day window';
+    end if;
+
+    -- With the trigger back on, one write prunes the 31-day row and keeps the
+    -- row inside the window.
+    alter table public.login_history
+        enable trigger login_history_retention_30d;
+    insert into public.login_history (account_label, role, status)
+    values ('trigger-write', 'unknown', 'failed');
+    if exists (select 1 from public.login_history where account_label = 'boundary-old') then
+        raise exception '#208 retention trigger did not prune the 31-day row';
+    end if;
+    if not exists (select 1 from public.login_history where account_label = 'boundary-kept') then
+        raise exception '#208 retention trigger pruned a row inside 30 days';
+    end if;
+
+    -- The manual prune uses the same fixed window and audits that value.
+    alter table public.login_history
+        disable trigger login_history_retention_30d;
+    insert into public.login_history (occurred_at, account_label, role, status)
+    values (now() - interval '31 days', 'manual-old', 'unknown', 'failed');
+    alter table public.login_history
+        enable trigger login_history_retention_30d;
+
+    if public.admin_prune_login_history() <> 1 then
+        raise exception '#208 manual prune did not remove exactly one old row';
+    end if;
+    if not exists (
+        select 1 from public.login_history_prune_audit
+         where retain_days = 30 and deleted_count = 1
+    ) then
+        raise exception '#208 manual prune did not record the fixed 30-day window';
     end if;
 end $$;
 

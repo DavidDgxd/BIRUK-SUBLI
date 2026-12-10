@@ -645,6 +645,11 @@ create table if not exists public.items (
     finder_contact text,
     finder_address text,
 
+    -- US-43: the counter staff member who received the item, by name. The
+    -- office login is shared, so this is the only per-person trace until
+    -- individual sign-in (#190). Null on rows recorded before US-43.
+    received_by_name text,
+
     -- US-27: a cash row must identify who handed it in and how to reach them.
     -- The RPC normalises blank values to null, so this catches a direct insert.
     constraint items_cash_finder_required check (
@@ -662,6 +667,7 @@ create table if not exists public.items (
     claimant_id_ref text,                              -- ID Type + last 4 characters only (e.g. 'UMID-4921')
     release_notes text,                                -- Custody exceptions (e.g., authorization letters)
     released_at timestamptz,
+    released_by_name text,                             -- US-43: staff member who released it
 
     -- US-34: cash reward paid to the finder after six months (Civil Code
     -- Art. 719). finder_payout_amount is the full held cash, with no share or
@@ -673,6 +679,7 @@ create table if not exists public.items (
     finder_payout_amount numeric(10, 2),
     finder_payout_by text references public.offices(id) on delete restrict,
     finder_payout_at timestamptz,
+    finder_payout_by_name text,                        -- US-43: staff member who paid it out
 
     -- US-34: the owner claimed past-due cash before the finder was paid
     -- (Civil Code Art. 720). The pending payout is cancelled and the owner's
@@ -1069,6 +1076,9 @@ as $$
         -- paid-out cash reward included) are not live results, even though
         -- their embeddings remain stored.
         items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+        -- Found cash is never a public result (#237); the page shows one
+        -- "ask at the counter" card for cash searches instead.
+        and public.mask_public_kind(items.category, items.is_cash) is distinct from 'cash'
         and (public.mask_public_kind(items.category, items.is_cash) is null
              or lexical.lexical_score >= 0.5)
         and (filter_office is null or items.holding_office_id = filter_office)
@@ -1223,6 +1233,9 @@ as $$
     ) as lexical
     where
         items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+        -- Found cash is never a public result (#237); the page shows one
+        -- "ask at the counter" card for cash searches instead.
+        and public.mask_public_kind(items.category, items.is_cash) is distinct from 'cash'
         and (public.mask_public_kind(items.category, items.is_cash) is null
              or lexical.lexical_score >= 0.5)
         and (filter_office is null or items.holding_office_id = filter_office)
@@ -1360,6 +1373,9 @@ as $$
     ) as lexical
     where
         items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+        -- Found cash is never a public result (#237); the page shows one
+        -- "ask at the counter" card for cash searches instead.
+        and public.mask_public_kind(items.category, items.is_cash) is distinct from 'cash'
         and (
             (query_text_embedding is not null
              and (public.mask_public_kind(items.category, items.is_cash) is not null
@@ -1404,6 +1420,8 @@ as $$
         items.date_received, items.holding_office_id, offices.name as holding_office_name
     from public.items join public.offices on items.holding_office_id = offices.id
     where items.status = 'held'
+      -- Found cash is never listed publicly (#237).
+      and public.mask_public_kind(items.category, items.is_cash) is distinct from 'cash'
       and (p_office is null or items.holding_office_id = p_office)
       and (p_date_from is null or items.date_received >= p_date_from)
       and (p_date_to is null or items.date_received <= p_date_to)
@@ -1433,6 +1451,10 @@ grant execute on function public.list_public_items(integer, integer, text, date,
 -- ============================================================================
 drop function if exists public.get_item_public(uuid);
 
+-- US-43 adds received_by_name to the projection (staff callers only), so
+-- the OUT list changes and the old signature is dropped first.
+drop function if exists public.get_item_public(uuid);
+
 create or replace function public.get_item_public (item_id_input uuid)
 returns table (
     id uuid,
@@ -1445,7 +1467,8 @@ returns table (
     holding_office_name text,
     counter_hours text,
     office_address text,
-    created_at timestamptz
+    created_at timestamptz,
+    received_by_name text
 )
 language sql stable
 security definer
@@ -1466,7 +1489,19 @@ as $$
         offices.name as holding_office_name,
         offices.counter_hours,
         offices.address as office_address,
-        items.created_at
+        items.created_at,
+        -- US-43: the receiving staff member's name is staff-only. Signed-in
+        -- active office staff (or the central admin) see it; anyone else
+        -- gets null, so the public page never reveals it.
+        case
+            when coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') = 'central_admin'
+                or exists (
+                    select 1 from public.offices o
+                    where o.id = items.holding_office_id
+                      and o.auth_user_id = auth.uid() and o.status = 'active'
+                )
+            then items.received_by_name
+        end as received_by_name
     from public.items
     join public.offices on items.holding_office_id = offices.id
     where items.id = item_id_input
@@ -1614,6 +1649,8 @@ grant execute on function public.dismiss_lost_report_match(uuid, uuid)
 -- dropped before the replacement is created. Leaving both in place makes every
 -- PostgREST call ambiguous, and re-applying this file must stay idempotent.
 drop function if exists public.release_item_at_counter(uuid, text, text, text, text);
+-- US-43 adds p_released_by_name, dropping the seven-argument signature first.
+drop function if exists public.release_item_at_counter(uuid, text, text, text, text, text, text);
 
 create or replace function public.release_item_at_counter(
     p_item_id uuid,
@@ -1622,7 +1659,8 @@ create or replace function public.release_item_at_counter(
     p_claimant_id_ref text,
     p_release_notes text default null,
     p_cancel_reason text default null,
-    p_one_tenth_reward_receipt_no text default null
+    p_one_tenth_reward_receipt_no text default null,
+    p_released_by_name text default null
 )
 returns void
 language plpgsql
@@ -1644,6 +1682,7 @@ declare
     v_cancel_reason text := nullif(btrim(coalesce(p_cancel_reason, '')), '');
     v_one_tenth_receipt text :=
         nullif(btrim(coalesce(p_one_tenth_reward_receipt_no, '')), '');
+    v_released_by_name text := btrim(coalesce(p_released_by_name, ''));
 begin
     -- The counter record is the trace of who collected the item. Both halves
     -- are required so a release can never be filed without an identity check.
@@ -1653,6 +1692,15 @@ begin
     end if;
     if v_claimant_id_ref = '' then
         raise exception 'An ID reference is required.'
+            using errcode = '22023';
+    end if;
+    -- US-43: the staff member working the counter is recorded by name.
+    if v_released_by_name = '' then
+        raise exception 'A released-by name is required.'
+            using errcode = '22023';
+    end if;
+    if char_length(v_released_by_name) > 80 then
+        raise exception 'The released-by name must be 80 characters or fewer.'
             using errcode = '22023';
     end if;
 
@@ -1718,6 +1766,7 @@ begin
         claimant_id_ref = v_claimant_id_ref,
         release_notes = v_release_notes,
         released_at = timezone('utc'::text, now()),
+        released_by_name = v_released_by_name,
         -- Art. 720: cancel the pending payout and record the one-tenth reward
         -- the owner handed the finder. Left null for ordinary releases.
         pending_payout_cancelled_at = case
@@ -1748,10 +1797,10 @@ end;
 $$;
 
 revoke all on function public.release_item_at_counter(
-    uuid, text, text, text, text, text, text
+    uuid, text, text, text, text, text, text, text
 ) from public, anon;
 grant execute on function public.release_item_at_counter(
-    uuid, text, text, text, text, text, text
+    uuid, text, text, text, text, text, text, text
 ) to authenticated;
 
 
@@ -1762,12 +1811,16 @@ grant execute on function public.release_item_at_counter(
 -- separate from 'released', so public search, the held list and the US-28
 -- reminders all drop it. The full amount is recorded; no share is deducted.
 -- ============================================================================
+-- US-43 adds p_paid_out_by_name, dropping the five-argument signature first.
+drop function if exists public.release_cash_reward_to_finder(uuid, text, text, text, text);
+
 create or replace function public.release_cash_reward_to_finder(
     p_item_id uuid,
     p_finder_name text,
     p_id_type text,
     p_id_last4 text,
-    p_receipt_number text
+    p_receipt_number text,
+    p_paid_out_by_name text default null
 )
 returns void
 language plpgsql
@@ -1786,6 +1839,7 @@ declare
     v_id_type text := btrim(coalesce(p_id_type, ''));
     v_id_last4 text := btrim(coalesce(p_id_last4, ''));
     v_receipt_no text := btrim(coalesce(p_receipt_number, ''));
+    v_paid_out_by_name text := btrim(coalesce(p_paid_out_by_name, ''));
 begin
     -- The payout receipt is the proof the finder collected the money, so the
     -- finder, the ID presented and the receipt number are all required.
@@ -1808,6 +1862,15 @@ begin
     end if;
     if v_receipt_no = '' then
         raise exception 'A payout receipt number is required.'
+            using errcode = '22023';
+    end if;
+    -- US-43: the staff member working the counter is recorded by name.
+    if v_paid_out_by_name = '' then
+        raise exception 'A paid-out-by name is required.'
+            using errcode = '22023';
+    end if;
+    if char_length(v_paid_out_by_name) > 80 then
+        raise exception 'The paid-out-by name must be 80 characters or fewer.'
             using errcode = '22023';
     end if;
 
@@ -1866,6 +1929,7 @@ begin
         finder_payout_amount = v_cash_amount,
         finder_payout_by = v_office_id,
         finder_payout_at = timezone('utc'::text, now()),
+        finder_payout_by_name = v_paid_out_by_name,
         updated_at = timezone('utc'::text, now())
     where id = p_item_id
       and holding_office_id = v_office_id
@@ -1878,9 +1942,9 @@ begin
 end;
 $$;
 
-revoke all on function public.release_cash_reward_to_finder(uuid, text, text, text, text)
+revoke all on function public.release_cash_reward_to_finder(uuid, text, text, text, text, text)
     from public, anon;
-grant execute on function public.release_cash_reward_to_finder(uuid, text, text, text, text)
+grant execute on function public.release_cash_reward_to_finder(uuid, text, text, text, text, text)
     to authenticated;
 
 
@@ -1890,6 +1954,10 @@ grant execute on function public.release_cash_reward_to_finder(uuid, text, text,
 -- for the office holding it only. The migration is
 -- supabase/migrations/20261129180000_us34_item_custody_record.sql.
 -- ============================================================================
+-- US-43 adds the handler-name columns, changing the OUT list, so the
+-- one-argument signature is dropped before the replacement is created.
+drop function if exists public.get_item_custody_record(uuid);
+
 create or replace function public.get_item_custody_record(p_item_id uuid)
 returns table (
     id uuid,
@@ -1898,6 +1966,7 @@ returns table (
     category text,
     status text,
     holding_office_name text,
+    received_by_name text,
     -- Finder payout (Civil Code Art. 719)
     finder_payout_name text,
     finder_payout_id_type text,
@@ -1905,12 +1974,14 @@ returns table (
     finder_payout_receipt_no text,
     finder_payout_amount numeric,
     finder_payout_office_name text,
+    finder_payout_by_name text,
     finder_payout_at timestamptz,
     -- Release to the owner
     claimant_name text,
     claimant_id_last4 text,
     releasing_office_name text,
     released_at timestamptz,
+    released_by_name text,
     -- Art. 720: a past-due owner claim cancels the payout and owes one-tenth
     pending_payout_cancelled_at timestamptz,
     pending_payout_cancelled_office_name text,
@@ -1956,17 +2027,20 @@ begin
             i.category,
             i.status,
             holder.name,
+            i.received_by_name,
             i.finder_payout_name,
             i.finder_payout_id_type,
             i.finder_payout_id_last4,
             i.finder_payout_receipt_no,
             i.finder_payout_amount,
             payer.name,
+            i.finder_payout_by_name,
             i.finder_payout_at,
             i.claimant_name,
             nullif(right(btrim(coalesce(i.claimant_id_ref, '')), 4), ''),
             releaser.name,
             i.released_at,
+            i.released_by_name,
             i.pending_payout_cancelled_at,
             canceller.name,
             i.pending_payout_cancel_reason,
@@ -2424,7 +2498,8 @@ create or replace function public.admin_list_login_history(
     p_status    text default null,
     p_date_from timestamptz default null,
     p_date_to   timestamptz default null,
-    p_limit     int default 100,
+    p_limit     int default 10,
+    p_offset    int default 0,
     p_role      text default null
 )
 returns table (
@@ -2435,7 +2510,8 @@ returns table (
     role           text,
     status         text,
     failure_reason text,
-    device_info    text
+    device_info    text,
+    total_count    bigint
 )
 language plpgsql
 stable
@@ -2460,7 +2536,10 @@ begin
                lh.role,
                lh.status,
                lh.failure_reason,
-               lh.device_info
+               lh.device_info,
+               -- Window count runs before LIMIT/OFFSET, so each row carries
+               -- the filtered total.
+               count(*) over () as total_count
         from public.login_history lh
         where (p_office_id is null or lh.office_id = p_office_id)
           and (p_role is null or lh.role = p_role)
@@ -2470,21 +2549,52 @@ begin
           and (p_status is null or lh.status = p_status)
           and (p_date_from is null or lh.occurred_at >= p_date_from)
           and (p_date_to is null or lh.occurred_at <= p_date_to)
+          -- The retention window holds even if the trigger has not fired yet.
+          and lh.occurred_at >= now() - interval '30 days'
         order by lh.occurred_at desc, lh.id desc
-        limit least(greatest(coalesce(p_limit, 100), 1), 500);
+        limit least(greatest(coalesce(p_limit, 10), 1), 100)
+        offset greatest(coalesce(p_offset, 0), 0);
 end;
 $$;
 
 revoke all on function public.admin_list_login_history(
-    text, text, text, timestamptz, timestamptz, int, text
+    text, text, text, timestamptz, timestamptz, int, int, text
 ) from public, anon;
 grant execute on function public.admin_list_login_history(
-    text, text, text, timestamptz, timestamptz, int, text
+    text, text, text, timestamptz, timestamptz, int, int, text
 ) to authenticated;
 
-create or replace function public.admin_prune_login_history(
-    p_retain_days integer default 90
-)
+-- ----------------------------------------------------------------------------
+-- Retention: remove rows past the fixed window on the next write.
+--
+-- A statement-level trigger keeps the delete out of record_login_attempt, so
+-- the rate-limit buckets and the IP-first order are untouched. The delete is an
+-- index range over login_history_occurred_at_idx and only runs when a row is
+-- appended, so an idle site keeps its old rows until the next sign-in.
+-- ----------------------------------------------------------------------------
+create or replace function public.prune_login_history_retention()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+    delete from public.login_history lh
+     where lh.occurred_at < now() - interval '30 days';
+    return null;
+end;
+$$;
+
+revoke all on function public.prune_login_history_retention()
+    from public, anon, authenticated, service_role;
+
+drop trigger if exists login_history_retention_30d on public.login_history;
+create trigger login_history_retention_30d
+    after insert on public.login_history
+    for each statement
+    execute function public.prune_login_history_retention();
+
+create or replace function public.admin_prune_login_history()
 returns bigint
 language plpgsql
 security definer
@@ -2494,36 +2604,29 @@ declare
     v_deleted bigint;
 begin
     -- Same guard as admin_list_login_history: signed-out and non-admin callers
-    -- receive one identical 42501 before any retention validation runs.
+    -- receive one identical 42501.
     if coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') <> 'central_admin' then
         raise exception 'Only the central admin can prune login history.'
             using errcode = '42501';
     end if;
 
-    -- The UI's floor is 30 days; enforce the same floor server-side so a
-    -- crafted call cannot delete a shorter window.
-    if p_retain_days is null or p_retain_days < 30 then
-        raise exception 'Retention days must be at least 30.'
-            using errcode = '22023';
-    end if;
-
     delete from public.login_history lh
-     where lh.occurred_at < now() - make_interval(days => p_retain_days);
+     where lh.occurred_at < now() - interval '30 days';
 
     get diagnostics v_deleted = row_count;
 
     -- Written in the same transaction as the delete: if the audit insert
     -- fails, the prune rolls back instead of deleting untraceable rows.
     insert into public.login_history_prune_audit (pruned_by, retain_days, deleted_count)
-    values (auth.uid(), p_retain_days, v_deleted);
+    values (auth.uid(), 30, v_deleted);
 
     return v_deleted;
 end;
 $$;
 
-revoke all on function public.admin_prune_login_history(integer)
+revoke all on function public.admin_prune_login_history()
     from public, anon;
-grant execute on function public.admin_prune_login_history(integer)
+grant execute on function public.admin_prune_login_history()
     to authenticated;
 
 
@@ -2604,6 +2707,33 @@ on public.dismissed_matches for all to authenticated using (true);
 
 
 -- ============================================================================
+-- 9b. CONTACT FORMAT HELPER (issue #231)
+--
+-- One rule for every contact the forms save: a valid email address or a
+-- Philippine mobile number (09XXXXXXXXX or +639XXXXXXXXX, spaces and dashes
+-- allowed). Mirrors web/src/lib/contactFormat.js. Internal only: the save
+-- RPCs are SECURITY DEFINER and reach it as their owner, so client roles get
+-- no EXECUTE grant. Existing rows are never re-checked; only the save RPCs
+-- below apply the rule to new writes.
+-- ============================================================================
+create or replace function public.is_valid_contact(p_contact text)
+returns boolean
+language sql
+immutable
+set search_path = public
+as $$
+    select p_contact is not null and (
+        btrim(p_contact) ~ '^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$'
+        or regexp_replace(replace(btrim(p_contact), '-', ''), '\s', '', 'g')
+            ~ '^(\+639[0-9]{9}|09[0-9]{9})$'
+    );
+$$;
+
+revoke all on function public.is_valid_contact(text)
+    from public, anon, authenticated, service_role;
+
+
+-- ============================================================================
 -- 10. PUBLIC LOST-REPORT SUBMISSION RPC
 --
 -- Why this exists: lost_reports has an INSERT policy for `anon` but no SELECT
@@ -2645,6 +2775,11 @@ begin
     end if;
     if p_date_lost < (now() at time zone 'Asia/Manila')::date - 30 then
         raise exception 'The date cannot be more than 30 days ago.' using errcode = '22023';
+    end if;
+    if p_contact_info is not null and btrim(p_contact_info) <> ''
+        and not public.is_valid_contact(p_contact_info) then
+        raise exception 'Enter a valid email address or mobile number.'
+            using errcode = '22023';
     end if;
     if p_embedding is null then
         raise exception 'An embedding is required.' using errcode = '22023';
@@ -2917,6 +3052,11 @@ begin
     if p_image_url is null or btrim(p_image_url) = '' then
         raise exception 'A photo is required.' using errcode = '22023';
     end if;
+    if p_finder_contact is not null and btrim(p_finder_contact) <> ''
+        and not public.is_valid_contact(p_finder_contact) then
+        raise exception 'Enter a valid email address or mobile number.'
+            using errcode = '22023';
+    end if;
 
     insert into public.found_reports
         (short_note, found_location, found_date, image_url, finder_contact, embedding)
@@ -3026,7 +3166,8 @@ create or replace function public.submit_staff_custody(
     p_found_report_id  uuid default null,
     p_ai_caption       text default null,
     p_text_embedding   vector(384) default null,
-    p_image_embedding  vector(512) default null
+    p_image_embedding  vector(512) default null,
+    p_received_by_name text default null
 )
 returns table (
     ref_code text,
@@ -3042,6 +3183,7 @@ declare
     v_category text;
     v_is_cash  boolean := false;
     v_amount   numeric(10, 2) := 0.00;
+    v_received_by_name text := btrim(coalesce(p_received_by_name, ''));
 begin
     if p_office_id is null or btrim(p_office_id) = '' then
         raise exception 'An intake office is required.' using errcode = '22023';
@@ -3070,6 +3212,19 @@ begin
     end if;
     if p_date_received > (now() at time zone 'Asia/Manila')::date then
         raise exception 'The receipt date cannot be in the future.'
+            using errcode = '22023';
+    end if;
+    if p_finder_contact is not null and btrim(p_finder_contact) <> ''
+        and not public.is_valid_contact(p_finder_contact) then
+        raise exception 'Enter a valid email address or mobile number.'
+            using errcode = '22023';
+    end if;
+    -- US-43: the staff member working the counter is recorded by name.
+    if v_received_by_name = '' then
+        raise exception 'A received-by name is required.' using errcode = '22023';
+    end if;
+    if char_length(v_received_by_name) > 80 then
+        raise exception 'The received-by name must be 80 characters or fewer.'
             using errcode = '22023';
     end if;
 
@@ -3104,7 +3259,7 @@ begin
         holding_office_id, logging_office_id,
         storage_location, embedding, text_embedding, image_embedding,
         is_cash, cash_amount, finder_name, finder_contact,
-        ai_caption
+        ai_caption, received_by_name
     ) values (
         btrim(p_title),
         btrim(p_description),
@@ -3122,7 +3277,8 @@ begin
         v_amount,
         nullif(btrim(coalesce(p_finder_name, '')), ''),
         nullif(btrim(coalesce(p_finder_contact, '')), ''),
-        nullif(btrim(coalesce(p_ai_caption, '')), '')
+        nullif(btrim(coalesce(p_ai_caption, '')), ''),
+        v_received_by_name
     )
     returning id into v_item_id;
 
@@ -3133,7 +3289,7 @@ end;
 $$;
 
 revoke all on function public.submit_staff_custody(
-    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector
+    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text
 ) from public;
 
 -- TEMPORARY (dev mock auth): the web client runs on the anon key because real
@@ -3142,5 +3298,5 @@ revoke all on function public.submit_staff_custody(
 -- session log intake. Revoke the `anon` grant and keep only `authenticated`
 -- once the staff provider signs in for real.
 grant execute on function public.submit_staff_custody(
-    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector
+    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text
 ) to anon, authenticated;

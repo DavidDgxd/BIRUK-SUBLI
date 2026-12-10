@@ -1,5 +1,9 @@
 import { supabase } from './supabase.js';
 import { finderRewardOnOwnerClaim } from './cashReminders.js';
+import {
+  HANDLER_NAME_MAX_LENGTH,
+  handlerNameLength,
+} from './handlerName.js';
 
 /** code: 'validation' | 'forbidden' | 'duplicate' | 'not-due' | 'db' */
 export class CashRewardError extends Error {
@@ -79,6 +83,7 @@ export async function releaseCashRewardToFinder({
   idType,
   idLast4,
   receiptNumber,
+  paidOutByName,
   signal,
 } = {}) {
   const cleanItemId = (itemId ?? '').trim();
@@ -86,6 +91,7 @@ export async function releaseCashRewardToFinder({
   const cleanIdType = (idType ?? '').trim();
   const cleanLast4 = (idLast4 ?? '').trim();
   const cleanReceipt = (receiptNumber ?? '').trim();
+  const cleanPaidOutBy = (paidOutByName ?? '').trim();
 
   if (!cleanItemId) {
     throw new CashRewardError('validation', 'An item id is required.');
@@ -114,6 +120,18 @@ export async function releaseCashRewardToFinder({
   if (!cleanReceipt) {
     throw new CashRewardError('validation', 'Enter the payout receipt number.');
   }
+  if (!cleanPaidOutBy) {
+    throw new CashRewardError(
+      'validation',
+      'Enter your name as the staff paying out this reward.',
+    );
+  }
+  if (handlerNameLength(cleanPaidOutBy) > HANDLER_NAME_MAX_LENGTH) {
+    throw new CashRewardError(
+      'validation',
+      `Your name must be ${HANDLER_NAME_MAX_LENGTH} characters or fewer.`,
+    );
+  }
 
   let query = supabase.rpc('release_cash_reward_to_finder', {
     p_item_id: cleanItemId,
@@ -121,6 +139,7 @@ export async function releaseCashRewardToFinder({
     p_id_type: cleanIdType,
     p_id_last4: cleanLast4,
     p_receipt_number: cleanReceipt,
+    p_paid_out_by_name: cleanPaidOutBy,
   });
   if (signal) query = query.abortSignal(signal);
 
@@ -132,6 +151,7 @@ export async function releaseCashRewardToFinder({
     idType: cleanIdType,
     idLast4: cleanLast4,
     receiptNumber: cleanReceipt,
+    paidOutByName: cleanPaidOutBy,
   };
 }
 

@@ -39,6 +39,7 @@ test('perishable food shows handling rules before submit and is posted by catego
 
   await page.getByLabel('Item Name').fill('Chicken sandwich');
   await page.getByLabel('Storage location').fill('Pantry shelf 1');
+  await page.getByLabel('Received by').fill('Rosa Reyes');
   await page.locator('form input[type=file]').setInputFiles({
     name: 'sandwich.png',
     mimeType: 'image/png',
@@ -51,7 +52,7 @@ test('perishable food shows handling rules before submit and is posted by catego
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   await expect(
-    page.getByRole('heading', { name: 'Item taken into custody' }),
+    page.getByRole('heading', { name: 'Item received at the University of Baguio Security Office' }),
   ).toBeVisible();
   expect(submits).toHaveLength(1);
   expect(submits[0]).toMatchObject({
