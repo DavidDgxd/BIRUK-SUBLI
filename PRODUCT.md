@@ -70,9 +70,6 @@ contracted or committed by the University.
 - **Counter accountability.** Releases require a claimant name and an ID
   reference recorded through the audit RPC. Close links are single-issue
   64-hex-character (256-bit) tokens and closing a report is idempotent.
-  Because the counter account is shared, intake, release and finder payout
-  also record the name of the staff member who handled the item (US-43);
-  the name is entered fresh at each step and is staff-visible only.
 
 ## What the product does not do
 
