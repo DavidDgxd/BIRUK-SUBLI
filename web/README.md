@@ -125,6 +125,17 @@ US-15: only items still in custody are eligible. `match_items_two_tower` exclude
 `searchItems.js` repeats that status guard on the returned page so a stale RPC
 or a status change mid-query cannot surface an item that is already gone.
 
+#237: found cash is never a public result. `match_items_two_tower`,
+`match_items_hybrid`, `match_items` and `list_public_items` leave cash rows out
+(by `is_cash` or the Cash category), so no result, page or count shows whether
+any cash is held. `searchItems.js` and `publicItems.js` drop cash again in case a
+stale RPC returns it. A search containing a money word (`isCashQuery()` in
+`src/lib/publicMasking.js`: cash, money, pera, salapi, kuarta, barya, coins, pesos and similar)
+shows one **Lost money?** card linking to `/offices`, whether or not any cash is
+held, so the card reveals nothing. Documents / IDs are still listed, masked.
+`get_item_public` still returns masked cash, because staff open cash items on the
+same `/items/:id` page; an item id is only reachable from a listing.
+
 US-20 adds a filter bar on the results page. The holding-office and receipt-date
 range are applied by the RPC (`filter_office`, `date_from`, `date_to`) before its
 match limit, so a narrow filter cannot be defeated by a full page of other

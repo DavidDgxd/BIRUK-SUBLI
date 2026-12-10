@@ -1055,6 +1055,9 @@ as $$
         -- paid-out cash reward included) are not live results, even though
         -- their embeddings remain stored.
         items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+        -- Found cash is never a public result (#237); the page shows one
+        -- "ask at the counter" card for cash searches instead.
+        and public.mask_public_kind(items.category, items.is_cash) is distinct from 'cash'
         and (public.mask_public_kind(items.category, items.is_cash) is null
              or lexical.lexical_score >= 0.5)
         and (filter_office is null or items.holding_office_id = filter_office)
@@ -1209,6 +1212,9 @@ as $$
     ) as lexical
     where
         items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+        -- Found cash is never a public result (#237); the page shows one
+        -- "ask at the counter" card for cash searches instead.
+        and public.mask_public_kind(items.category, items.is_cash) is distinct from 'cash'
         and (public.mask_public_kind(items.category, items.is_cash) is null
              or lexical.lexical_score >= 0.5)
         and (filter_office is null or items.holding_office_id = filter_office)
@@ -1346,6 +1352,9 @@ as $$
     ) as lexical
     where
         items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+        -- Found cash is never a public result (#237); the page shows one
+        -- "ask at the counter" card for cash searches instead.
+        and public.mask_public_kind(items.category, items.is_cash) is distinct from 'cash'
         and (
             (query_text_embedding is not null
              and (public.mask_public_kind(items.category, items.is_cash) is not null
@@ -1390,6 +1399,8 @@ as $$
         items.date_received, items.holding_office_id, offices.name as holding_office_name
     from public.items join public.offices on items.holding_office_id = offices.id
     where items.status = 'held'
+      -- Found cash is never listed publicly (#237).
+      and public.mask_public_kind(items.category, items.is_cash) is distinct from 'cash'
       and (p_office is null or items.holding_office_id = p_office)
       and (p_date_from is null or items.date_received >= p_date_from)
       and (p_date_to is null or items.date_received <= p_date_to)

@@ -13,6 +13,7 @@ import SearchPanel from '../components/SearchPanel.jsx';
 import Icon from '../components/Icon.jsx';
 import { listOfficeOptions } from '../lib/offices.js';
 import { BROWSE_PAGE_SIZE, listPublicItems } from '../lib/publicItems.js';
+import { isCashQuery } from '../lib/publicMasking.js';
 import { searchItems } from '../lib/searchItems.js';
 import { useStaffAuth } from '../context/StaffAuthContext.jsx';
 
@@ -35,6 +36,30 @@ function readPage(value) {
   const page = Number.parseInt(value ?? '1', 10);
   return Number.isFinite(page) && page > 0 ? page : 1;
 }
+// Found cash is never listed (#237). Shown for every cash search, whether or
+// not any cash is held, so the card reveals nothing about what is in custody.
+function CashNotice() {
+  return (
+    <section className="state" aria-labelledby="cash-notice-title">
+      <h2 id="cash-notice-title" className="state__title">
+        Lost money?
+      </h2>
+      <p className="state__text">
+        For privacy and safety, this site doesn&apos;t show amounts or other
+        details of found cash. Ask at a lost-and-found counter and describe the
+        amount, the bills or coins, and where and when you lost it. Staff will
+        check their records.
+      </p>
+      <div className="state__actions">
+        <Link className="btn btn--primary" to="/offices">
+          <Icon name="location_on" />
+          Find a counter
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 function ResultList({ items, possible = false }) {
   return (
     <ul className="results__list">
@@ -329,7 +354,7 @@ export default function SearchResults({ browse = false }) {
             </h1>
             {browse && (
               <p className="lead">
-                Newest first. Cash amounts stay hidden until collection.
+                Newest first. Found cash isn&apos;t listed; ask at a counter.
               </p>
             )}
             {hasQuery && (
@@ -377,6 +402,8 @@ export default function SearchResults({ browse = false }) {
               focusToken={filterFocusToken}
             />
           )}
+
+          {!browse && isCashQuery(q) && <CashNotice />}
 
           {!hasQuery && !browse && (
             <section className="state">
