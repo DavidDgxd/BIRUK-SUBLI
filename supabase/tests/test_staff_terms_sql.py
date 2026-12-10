@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ROOT / "supabase" / "migrations"
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
-MIGRATION_FILE = "20261204130000_staff_terms_acceptance.sql"
+MIGRATION_FILE = "20261210160000_staff_terms_acceptance.sql"
 
 
 def read(path):
@@ -42,6 +42,12 @@ MIGRATION = read(MIGRATIONS / MIGRATION_FILE)
 SCHEMA = read(SCHEMA_SQL)
 SHIPPED = (MIGRATION, SCHEMA)
 INTAKE = "submit_staff_custody"
+
+
+class MigrationOrder(unittest.TestCase):
+    def test_runs_after_the_contact_and_cash_search_migrations(self):
+        stamp = int(MIGRATION_FILE.split("_", 1)[0])
+        self.assertGreater(stamp, 20261210150000)
 
 
 class ItemsColumns(unittest.TestCase):
@@ -89,6 +95,19 @@ class IntakeRpc(unittest.TestCase):
             "text, text, uuid, text, vector, vector )",
             MIGRATION,
         )
+
+    def test_the_contact_format_guard_survives(self):
+        guard = (
+            "if p_finder_contact is not null and "
+            "btrim(p_finder_contact) <> '' and "
+            "not public.is_valid_contact(p_finder_contact) then"
+        )
+        date_check = "p_date_received > (now() at time zone 'asia/manila')::date"
+        for sql in SHIPPED:
+            fn = body(sql, INTAKE)
+            self.assertIn(guard, fn)
+            self.assertIn("using errcode = '22023'", fn)
+            self.assertLess(fn.index(date_check), fn.index(guard))
 
     def test_the_version_and_time_are_written_with_the_item(self):
         for sql in SHIPPED:

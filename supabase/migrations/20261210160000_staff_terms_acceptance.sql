@@ -1,9 +1,13 @@
 -- #197: record the terms and handling rules accepted at staff intake.
 --
 -- The items table keeps the accepted version and when it was accepted. The RPC
--- takes the version as an optional parameter for the rollout window: the
--- current form does not send it until the acknowledgement checkbox ships. Once
--- it does, every new row carries the version and the acceptance time.
+-- takes the version as an optional parameter, and the intake form sends it once
+-- the officer ticks the acknowledgement checkbox. Every new row then carries
+-- the version and the acceptance time.
+--
+-- This migration sorts after #231's contact-format migration, so the replaced
+-- submit_staff_custody keeps the is_valid_contact() guard as well as adding the
+-- terms parameter.
 --
 -- The pair is constrained together, so a direct insert cannot store an
 -- acknowledgement time with no version (or the reverse).
@@ -87,6 +91,11 @@ begin
     end if;
     if p_date_received > (now() at time zone 'Asia/Manila')::date then
         raise exception 'The receipt date cannot be in the future.'
+            using errcode = '22023';
+    end if;
+    if p_finder_contact is not null and btrim(p_finder_contact) <> ''
+        and not public.is_valid_contact(p_finder_contact) then
+        raise exception 'Enter a valid email address or mobile number.'
             using errcode = '22023';
     end if;
 
