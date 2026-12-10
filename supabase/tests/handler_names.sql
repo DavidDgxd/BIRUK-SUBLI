@@ -52,6 +52,8 @@ create table public.found_reports (
     id uuid primary key, status text not null default 'pending'
 );
 
+-- The #231 helper must exist first: the merged submit_staff_custody calls it.
+\ir ../migrations/20261210120000_issue231_contact_format.sql
 \ir ../migrations/20261210160000_us43_handler_names.sql
 
 insert into public.offices (id, name, status, auth_user_id) values
