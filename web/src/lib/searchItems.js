@@ -457,6 +457,9 @@ export async function searchItems({
   // status changed between the query and the read.
   const all = (data ?? []).filter(
     (item) =>
+      // Found cash is never a public result (#237); the page shows one
+      // "ask at the counter" card for cash searches instead.
+      !isCashItem({ category: item.category }) &&
       isSearchableItemStatus(item.status) &&
       scoreOf(item) >= MATCH_THRESHOLD &&
       (!office || item.holding_office_id === office) &&
