@@ -155,7 +155,7 @@ shared.
 | `/offices` | Public drop-off office directory (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
-| `/staff/items` | Items currently held by the signed-in office, with their private verification notes and one dashboard search for held items and lost-report codes (built) |
+| `/staff/items` | Items currently held by the signed-in office, the citywide open lost-report queue, and one dashboard search for held items and lost-report codes (built) |
 | `/admin/offices` | Central admin: participating offices, held counts, logins and credential reset (built) |
 | `/admin/login-history` | Central admin: sign-in history, 10 rows per page, 30-day retention (built) |
 | `/admin/synonyms` | Central admin: search synonym vocabulary (built) |
@@ -223,10 +223,16 @@ office looks the report up and closes it from the counter panel on
 
 - `staff_lookup_lost_report(p_ref_code)` projects only the ref code, description,
   area, date and status — never `contact_info`.
-- `staff_close_lost_report(p_ref_code)` closes only an `open` report, records
-  `closed_at` and `closed_by = 'staff'`, and is idempotent for a report that is
-  already closed. Both require a signed-in active office or the `central_admin`
-  claim.
+- `staff_close_lost_report(p_ref_code, p_reason, p_note)` closes only an `open`
+  report, records `closed_at`, `closed_by = 'staff'`, the reason and the optional
+  note, and is idempotent for a report that is already closed. Both require a
+  signed-in active office or the `central_admin` claim.
+
+US-44 makes the reason mandatory: `claimed`, `invalid`, `duplicate`, or `other`
+with a short note (280 characters). The reason is stored in `close_reason` and
+`close_note`, both constrained by the table. A repeat close on a non-open report
+returns its existing status and never overwrites the first closure's audit
+fields.
 
 There is no public `/close-report` route, no close link and no `close_key`
 column. The US-33 public self-close RPC `close_lost_report_by_key` was dropped
@@ -237,6 +243,22 @@ attribution instead of being rewritten. An
 old `/close-report?ref=…&key=…` link now falls through to the "Page not found"
 placeholder and closes nothing. Once a report is closed it is excluded from
 reverse matching by its `closed_at` guard.
+
+### Open lost reports queue (US-44)
+
+The held-items page also lists every still-open report across all counters,
+newest first. The queue is citywide on purpose: a report filed near one counter
+is just as likely to be closed at another. `staff_list_open_lost_reports()`
+projects only what the queue renders (reference code, date lost, area,
+description, the optional photo and the date filed) and selects neither
+`contact_info` nor any staff-only field; `lost_reports` still has no SELECT
+policy for browser roles.
+
+Each row closes through the same `staff_close_lost_report` call with its reason.
+The queue has distinct loading, empty, error and retry states, keeps the office's
+held-items list below it, and is usable by keyboard and screen reader in both
+themes. The reference-code lookup copy on the counter panel now says "Student or
+visitor" rather than "Citizen".
 
 ## Drop-off offices (`/offices`)
 

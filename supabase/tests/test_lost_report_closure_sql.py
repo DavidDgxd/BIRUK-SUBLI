@@ -34,6 +34,10 @@ CONTACT_SQL = sorted(
 US34_SEARCH_SQL = (
     ROOT / "supabase" / "migrations" / "20261129140000_us34_exclude_payout_from_search.sql"
 )
+# US-44 adds the citywide open queue and the staff close reason.
+US44_SQL = (
+    ROOT / "supabase" / "migrations" / "20261210090000_us44_open_lost_reports.sql"
+)
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
 
 
@@ -72,11 +76,13 @@ MIGRATION_CLOSE_KEY = read(CLOSE_KEY_SQL)
 MIGRATION_STAFF = read(STAFF_SQL)
 MIGRATION_FLOOR = read(FLOOR_SQL)
 MIGRATION_RETIRE = read(RETIRE_SQL)
+MIGRATION_US44 = read(US44_SQL)
 MIGRATION_CONTACT = read(CONTACT_SQL)
 SCHEMA = read(SCHEMA_SQL)
 FUNCTIONS = (
     "submit_lost_report",
     "staff_lookup_lost_report",
+    "staff_list_open_lost_reports",
     "staff_close_lost_report",
     "match_lost_reports",
 )
@@ -248,6 +254,94 @@ class MatchingExclusion(unittest.TestCase):
             self.assertNotIn("lr.embedding <=> lr.embedding", fn)
 
 
+class OpenLostReportQueue(unittest.TestCase):
+    """US-44: the counter queue is citywide and PII-free."""
+
+    def test_queue_projects_neither_contact_details_nor_the_secret(self):
+        for sql in (MIGRATION_US44, SCHEMA):
+            signature = header(sql, "staff_list_open_lost_reports")
+            fn = last_body(sql, "staff_list_open_lost_reports")
+            for leaked in ("contact_info", "close_key"):
+                self.assertNotIn(leaked, signature)
+                self.assertNotIn(leaked, fn)
+
+    def test_queue_lists_only_open_reports_newest_first(self):
+        for sql in (MIGRATION_US44, SCHEMA):
+            fn = last_body(sql, "staff_list_open_lost_reports")
+            self.assertIn("where lr.status = 'open'", fn)
+            self.assertIn("lr.closed_at is null", fn)
+            self.assertIn("order by lr.created_at desc", fn)
+
+    def test_queue_requires_active_counter_staff(self):
+        for sql in (MIGRATION_US44, SCHEMA):
+            fn = last_body(sql, "staff_list_open_lost_reports")
+            self.assertIn("errcode = '42501'", fn)
+            self.assertIn("o.auth_user_id = auth.uid()", fn)
+            self.assertIn("o.status = 'active'", fn)
+            self.assertIn("auth.jwt() -> 'app_metadata' ->> 'role'", fn)
+            self.assertIn(
+                "grant execute on function public.staff_list_open_lost_reports() "
+                "to authenticated",
+                sql,
+            )
+            self.assertIn(
+                "revoke all on function public.staff_list_open_lost_reports() "
+                "from public, anon",
+                sql,
+            )
+
+
+class StaffCloseReason(unittest.TestCase):
+    """US-44: every staff closure records why the report was closed."""
+
+    def test_reason_and_note_columns_are_constrained(self):
+        for sql in (MIGRATION_US44, SCHEMA):
+            self.assertIn("close_reason", sql)
+            self.assertIn("('claimed', 'invalid', 'duplicate', 'other')", sql)
+            self.assertIn("between 1 and 280", sql)
+        self.assertIn(
+            "add constraint lost_reports_close_reason_check", MIGRATION_US44
+        )
+        self.assertIn(
+            "add constraint lost_reports_close_note_check", MIGRATION_US44
+        )
+
+    def test_old_one_argument_signature_is_dropped(self):
+        self.assertIn(
+            "drop function if exists public.staff_close_lost_report(text);",
+            MIGRATION_US44,
+        )
+
+    def test_reason_is_required_and_other_needs_a_note(self):
+        for sql in (MIGRATION_US44, SCHEMA):
+            signature = header(sql, "staff_close_lost_report")
+            fn = last_body(sql, "staff_close_lost_report")
+            self.assertIn("p_reason", signature)
+            self.assertIn(
+                "v_reason not in ('claimed', 'invalid', 'duplicate', 'other')",
+                fn,
+            )
+            self.assertIn("v_reason = 'other' and v_note is null", fn)
+            self.assertIn("errcode = '22023'", fn)
+            self.assertIn("char_length(v_note) > 280", fn)
+
+    def test_closure_saves_the_reason_and_keeps_non_open_rows(self):
+        for sql in (MIGRATION_US44, SCHEMA):
+            fn = last_body(sql, "staff_close_lost_report")
+            self.assertIn("close_reason = v_reason", fn)
+            self.assertIn("close_note = v_note", fn)
+            self.assertIn("closed_by = 'staff'", fn)
+            self.assertIn(
+                "if v_status <> 'open' then return query select v_ref_code, "
+                "v_status, v_closed_at",
+                fn,
+            )
+            self.assertIn(
+                "where lost_reports.id = v_id and lost_reports.status = 'open'", fn
+            )
+            self.assertNotIn("close_key", fn)
+
+
 class SchemaMirror(unittest.TestCase):
     def test_ai_service_schema_matches_the_migrations(self):
         # The contact-format migration runs last so its submit_lost_report
@@ -264,6 +358,8 @@ class SchemaMirror(unittest.TestCase):
             + read(TWO_TOWER_SQL)
             + " "
             + MIGRATION_RETIRE
+            + " "
+            + MIGRATION_US44
             + " "
             + MIGRATION_CONTACT
         )

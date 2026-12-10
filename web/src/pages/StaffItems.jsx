@@ -7,6 +7,7 @@ import StaffBar from '../components/StaffBar.jsx';
 import CloseLostReportPanel from '../components/CloseLostReportPanel.jsx';
 import CashReminders from '../components/CashReminders.jsx';
 import StaffSearchResults from '../components/StaffSearchResults.jsx';
+import OpenLostReports from '../components/OpenLostReports.jsx';
 import Icon from '../components/Icon.jsx';
 import { useStaffAuth } from '../context/StaffAuthContext.jsx';
 import {
@@ -55,6 +56,17 @@ export default function StaffItems() {
   const [lostError, setLostError] = useState('');
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const [closePrefill, setClosePrefill] = useState(null);
+  // US-44: both close paths share one list of just-closed references, so a
+  // report closed in the queue disappears from it and one closed through the
+  // lookup panel stops showing as open in the queue without a reload.
+  const [closedRefs, setClosedRefs] = useState([]);
+
+  function handleReportClosed(refCode) {
+    setClosedRefs((list) =>
+      list.includes(refCode) ? list : [...list, refCode],
+    );
+  }
+
   const [receivedFrom, setReceivedFrom] = useState('');
   const [receivedTo, setReceivedTo] = useState('');
 
@@ -272,8 +284,8 @@ export default function StaffItems() {
                   )}
                 </div>
                 <p className="field__hint" id={searchHintId}>
-                  Filters held items by title, category or reference code.
-                  Enter a complete LR- code to look up a lost report.
+                  Filters held items by title, category or reference code. Enter
+                  a complete LR- code to look up a lost report.
                 </p>
 
                 <div className="staff-search__dates">
@@ -357,7 +369,16 @@ export default function StaffItems() {
                 onOpenClosePanel={openClosePanel}
               />
 
-              <CloseLostReportPanel prefill={closePrefill} />
+              <CloseLostReportPanel
+                prefill={closePrefill}
+                closedRefs={closedRefs}
+                onClosed={handleReportClosed}
+              />
+
+              <OpenLostReports
+                closedRefs={closedRefs}
+                onClosed={handleReportClosed}
+              />
             </>
           </StaffGate>
         </main>

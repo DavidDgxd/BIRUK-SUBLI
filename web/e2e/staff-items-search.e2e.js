@@ -166,7 +166,7 @@ test.describe('staff dashboard search (US-42)', () => {
     expect(lookups).toEqual([{ p_ref_code: 'LR-0100' }]);
 
     await page.getByRole('button', { name: 'Open close panel' }).click();
-    const closeInput = page.getByLabel('Citizen reference code');
+    const closeInput = page.getByLabel('Student or visitor reference code');
     await expect(closeInput).toHaveValue('LR-0100');
     await expect(closeInput).toBeFocused();
 

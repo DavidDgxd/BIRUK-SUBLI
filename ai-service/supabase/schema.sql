@@ -800,6 +800,15 @@ create table if not exists public.lost_reports (
     -- kept only so pre-#193 rows retain their original attribution.
     closed_at timestamptz,
     closed_by text check (closed_by is null or closed_by in ('self', 'staff')),
+    -- US-44: why staff closed the report. A self-close records none of these.
+    close_reason text check (
+        close_reason is null
+        or close_reason in ('claimed', 'invalid', 'duplicate', 'other')
+    ),
+    close_note text check (
+        close_note is null
+        or char_length(btrim(close_note)) between 1 and 280
+    ),
     created_at timestamptz default timezone('utc'::text, now()) not null
 );
 
@@ -811,6 +820,11 @@ create index if not exists lost_reports_status_idx on public.lost_reports (statu
 create index if not exists lost_reports_closed_at_idx
 on public.lost_reports (closed_at)
 where closed_at is not null;
+
+-- US-44: the counter queue reads only open rows, newest first.
+create index if not exists lost_reports_open_created_idx
+on public.lost_reports (created_at desc)
+where status = 'open';
 
 -- Junction table tracking false or dismissed pairings
 -- Connects items to lost_reports, ensuring staff do not re-evaluate ignored alerts.
@@ -2852,7 +2866,72 @@ revoke all on function public.staff_lookup_lost_report(text) from public, anon;
 grant execute on function public.staff_lookup_lost_report(text) to authenticated;
 
 
-create or replace function public.staff_close_lost_report(p_ref_code text)
+-- ============================================================================
+-- 13c-ii. OPEN LOST-REPORT QUEUE (US-44)
+--
+-- The counter queue is citywide: a report filed near one counter is just as
+-- likely to be closed at another, so the caller's office does not filter it.
+-- The projection is the whole contract with the queue UI: no contact_info
+-- leaves the database here.
+-- ============================================================================
+create or replace function public.staff_list_open_lost_reports()
+returns table (
+    id          uuid,
+    ref_code    text,
+    description text,
+    image_url   text,
+    area_route  text,
+    date_lost   date,
+    created_at  timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+    if coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') <> 'central_admin'
+       and not exists (
+           select 1
+           from public.offices o
+           where o.auth_user_id = auth.uid()
+             and o.status = 'active'
+       ) then
+        raise exception 'Only signed-in counter staff can list lost reports.'
+            using errcode = '42501';
+    end if;
+
+    return query
+        select lr.id,
+               lr.ref_code,
+               lr.description,
+               lr.image_url,
+               lr.area_route,
+               lr.date_lost,
+               lr.created_at
+        from public.lost_reports lr
+        where lr.status = 'open'
+          and lr.closed_at is null
+        order by lr.created_at desc, lr.ref_code desc;
+end;
+$$;
+
+revoke all on function public.staff_list_open_lost_reports() from public, anon;
+grant execute on function public.staff_list_open_lost_reports() to authenticated;
+
+
+-- ============================================================================
+-- 13c-iii. STAFF CLOSE WITH A REASON (US-44)
+--
+-- The reason is required: claimed, invalid, duplicate, or other with a note.
+-- Only 'open' may change; a second counter cannot overwrite a closure's audit
+-- fields.
+-- ============================================================================
+create or replace function public.staff_close_lost_report(
+    p_ref_code text,
+    p_reason   text,
+    p_note     text default null
+)
 returns table (ref_code text, status text, closed_at timestamptz)
 language plpgsql
 security definer
@@ -2860,6 +2939,8 @@ set search_path = public, pg_temp
 as $$
 declare
     v_ref_code  text := upper(btrim(coalesce(p_ref_code, '')));
+    v_reason    text := lower(btrim(coalesce(p_reason, '')));
+    v_note      text := nullif(btrim(coalesce(p_note, '')), '');
     v_id        uuid;
     v_status    text;
     v_closed_at timestamptz;
@@ -2879,6 +2960,21 @@ begin
         raise exception 'A reference code is required.' using errcode = '22023';
     end if;
 
+    if v_reason not in ('claimed', 'invalid', 'duplicate', 'other') then
+        raise exception 'Choose a close reason: claimed, invalid, duplicate or other.'
+            using errcode = '22023';
+    end if;
+
+    if v_reason = 'other' and v_note is null then
+        raise exception 'A short note is required when the reason is other.'
+            using errcode = '22023';
+    end if;
+
+    if v_note is not null and char_length(v_note) > 280 then
+        raise exception 'The close note cannot be longer than 280 characters.'
+            using errcode = '22023';
+    end if;
+
     select lr.id, lr.status, lr.closed_at
       into v_id, v_status, v_closed_at
     from public.lost_reports lr
@@ -2890,8 +2986,6 @@ begin
             using errcode = 'P0002';
     end if;
 
-    -- Only 'open' may change. Closed is idempotent, and resolved /
-    -- closed_by_user keep their status and original audit fields.
     if v_status <> 'open' then
         return query select v_ref_code, v_status, v_closed_at;
         return;
@@ -2900,7 +2994,9 @@ begin
     update public.lost_reports
        set status = 'closed',
            closed_at = timezone('utc'::text, now()),
-           closed_by = 'staff'
+           closed_by = 'staff',
+           close_reason = v_reason,
+           close_note = v_note
      where lost_reports.id = v_id
        and lost_reports.status = 'open'
     returning lost_reports.closed_at into v_closed_at;
@@ -2909,8 +3005,10 @@ begin
 end;
 $$;
 
-revoke all on function public.staff_close_lost_report(text) from public, anon;
-grant execute on function public.staff_close_lost_report(text) to authenticated;
+revoke all on function public.staff_close_lost_report(text, text, text)
+    from public, anon;
+grant execute on function public.staff_close_lost_report(text, text, text)
+    to authenticated;
 
 
 -- ============================================================================
