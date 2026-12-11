@@ -36,8 +36,8 @@ src/
     StaffAuthContext.jsx   shared office session and sign-out
   lib/                Supabase client, search, reports, intake, release
   pages/              Landing, SearchResults, ItemDetails, ReportLost, ReportFound,
-                      Offices, StaffIntake, StaffItems, StaffLogin, AdminOffices,
-                      AdminSynonyms
+                      Offices, Terms, StaffIntake, StaffItems, StaffLogin,
+                      AdminOffices, AdminSynonyms
   components/         SearchPanel, ResultCard, report forms, dialogs, staff bar
 ```
 
@@ -153,6 +153,7 @@ shared.
 | `/report/lost` | Lost-item report form (built) |
 | `/report/found` | Found-item report form (built) |
 | `/offices` | Public drop-off office directory (built) |
+| `/terms` | Terms and handling rules, with the intake acknowledgement version (built) |
 | `/staff/login` | Shared office login, and the central admin's sign-in (built) |
 | `/staff/intake` | Staff counter intake (built) |
 | `/staff/items` | Items currently held by the signed-in office, the citywide open lost-report queue, and one dashboard search for held items and lost-report codes (built) |
@@ -284,6 +285,21 @@ Submitting calls `submit_staff_custody` with `p_found_report_id`. The RPC insert
 the item and flips the report to `converted_at_intake` in one transaction. A
 stale selection (already converted at another counter) raises `P0002` and rolls
 the insert back.
+
+### Terms acknowledgement (US-39)
+
+`/terms` states the collection, visibility, retention and cash rules. The intake
+form summarises the same rules, links to the full page in a new tab so the
+half-filled form is kept, and requires an acknowledgement checkbox. Submitting
+without it is blocked with an inline error and focus on the checkbox. Once
+checked, the intake sends `TERMS_VERSION` from `src/lib/terms.js` as
+`p_terms_version`; the RPC stores it with `terms_acknowledged_at` on the item.
+Recording another item clears the checkbox. The page covers the multi-office
+scope (the office that received or holds the item), staff names at intake and
+release, plural photos, 30-day general and 90-day valuable holding periods under
+Office Circular D_SEC No. 05, s. 2025, and cash under Civil Code Art. 719–720
+(six months to the finder, one-tenth reward before then, ₱1,000+ flagged as high
+value). It does not claim that the system flags deadlines automatically.
 
 US-43: because the office login is shared, intake also records who received the
 item. The **Received by** field starts empty on every entry (never pre-filled,

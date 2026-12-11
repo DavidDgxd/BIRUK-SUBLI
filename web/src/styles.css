@@ -1325,6 +1325,7 @@ input[type='search']::-webkit-search-decoration {
 .item-page,
 .report-page,
 .offices-page,
+.terms-page,
 .auth-page,
 .admin-page {
   padding-block: var(--space-5) var(--space-4);
@@ -1336,6 +1337,44 @@ input[type='search']::-webkit-search-decoration {
 
 .page-head .lead {
   margin-block-start: var(--space-2);
+}
+
+/* Terms page (US-39) ------------------------------------------------------ */
+
+.terms {
+  max-inline-size: 64ch;
+  margin-block-start: var(--space-6);
+}
+
+.terms__meta {
+  margin-block-start: var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+}
+
+.terms__section + .terms__section {
+  margin-block-start: var(--space-6);
+}
+
+.terms__section h2 {
+  margin-block-end: var(--space-3);
+}
+
+.terms__section p + p {
+  margin-block-start: var(--space-3);
+}
+
+.terms__section p,
+.terms__section li {
+  color: var(--ink-muted);
+}
+
+.terms__section ul {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+  padding-inline-start: var(--space-5);
+  list-style: disc;
 }
 
 .results__query {
@@ -2451,6 +2490,57 @@ textarea {
   gap: var(--space-1);
   margin: 0;
   padding-inline-start: var(--space-5);
+}
+
+/* Terms acknowledgement shown at intake (US-39). */
+.intake-terms {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-radius: var(--radius-control);
+  background: var(--primary-wash);
+}
+
+.intake-terms--error {
+  border-color: var(--error);
+}
+
+.intake-terms__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--primary-ink);
+  font-weight: var(--weight-strong);
+}
+
+.intake-terms__title .icon {
+  flex: none;
+}
+
+.intake-terms__text {
+  color: var(--ink-muted);
+}
+
+.intake-terms__check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.intake-terms__check input {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0.15em;
+  accent-color: var(--primary);
+}
+
+.intake-terms__check input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 @media (min-width: 60rem) {

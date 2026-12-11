@@ -1,4 +1,4 @@
-import { test, expect, openRoute } from './fixtures.js';
+import { test, expect, openRoute, acceptIntakeTerms } from './fixtures.js';
 
 const REPORT = {
   id: '11111111-1111-1111-1111-111111111111',
@@ -114,6 +114,7 @@ test.describe('staff intake prefill (US-10)', () => {
     await page.getByLabel('Category').selectOption('General');
     await page.getByLabel('Storage location').fill('Locker 2, Bin B');
     await page.getByLabel('Received by').fill('Rosa Reyes');
+    await acceptIntakeTerms(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
 
     await expect(page.getByText('BS-0115')).toBeVisible();
@@ -202,6 +203,7 @@ test.describe('staff intake prefill (US-10)', () => {
     await page.getByLabel('Category').selectOption('General');
     await page.getByLabel('Storage location').fill('Locker 2, Bin B');
     await page.getByLabel('Received by').fill('Rosa Reyes');
+    await acceptIntakeTerms(page);
     await page.getByRole('button', { name: 'Take into custody' }).click();
 
     await expect(page.getByText('BS-0116')).toBeVisible();
