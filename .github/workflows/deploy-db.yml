@@ -3,6 +3,10 @@ name: Deploy database
 # Applies supabase/migrations to the hosted project when a migration merges to
 # main. The web and AI workflows do not touch the database, so before this
 # workflow a merged migration stayed unapplied while the new frontend went live.
+#
+# deploy-web runs independently: a PR that changes both can publish the new
+# build before the schema lands. For a breaking change, merge the migration
+# first or run this workflow manually before the web deploy.
 on:
   push:
     branches: [main]
@@ -11,6 +15,11 @@ on:
       - 'supabase/config.toml'
       - '.github/workflows/deploy-db.yml'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List pending migrations without applying them
+        type: boolean
+        default: false
 
 # A migration run must finish: cancelling one halfway through leaves history and
 # schema out of step, so queue the newer run instead.
@@ -26,12 +35,17 @@ jobs:
     name: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Scope the run to an environment so protection rules can be added later
+    # without changing the workflow. The two secrets are repository secrets, so
+    # they remain available here.
+    environment: production
     steps:
       - uses: actions/checkout@v6
 
       - uses: supabase/setup-cli@v1
         with:
-          version: 2.x
+          # Pin the version the rollback and dry-run behaviour was checked on.
+          version: 2.122.1
 
       - name: Check required secrets
         env:
@@ -66,7 +80,12 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           set -euo pipefail
+          dry_run=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            dry_run="--dry-run"
+          fi
           # --include-all applies a file whose timestamp sorts before the last
           # applied migration, which happens when a migration is renamed at
           # merge time. History was reconciled once, so only new files run.
-          supabase db push --password "$SUPABASE_DB_PASSWORD" --include-all --yes
+          supabase db push --password "$SUPABASE_DB_PASSWORD" \
+            --include-all --yes $dry_run

@@ -216,6 +216,19 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Reject duplicate migration version prefixes
+        # db push matches on version only, so two files sharing a timestamp, or
+        # a file reusing a version already applied on the remote, skips work
+        # silently. The remote half is caught at deploy time by the preview run.
+        run: |
+          set -euo pipefail
+          dupes=$(find supabase/migrations -maxdepth 1 -name '*.sql' -printf '%f\n' \
+            | sed 's/_.*//' | sort | uniq -d)
+          if [ -n "$dupes" ]; then
+            echo "::error::Duplicate migration version prefixes: $(echo "$dupes" | tr '\n' ' ')"
+            exit 1
+          fi
+
       - name: Validate changed schema files
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
