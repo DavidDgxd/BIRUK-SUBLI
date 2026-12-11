@@ -705,6 +705,12 @@ create table if not exists public.items (
     constraint items_finder_payout_id_last4_check
         check (finder_payout_id_last4 ~ '^[0-9]{4}$'),
 
+    -- #197: the terms version accepted at intake. Both are null for older rows.
+    terms_version text,
+    terms_acknowledged_at timestamptz,
+    constraint items_terms_acknowledged_together
+        check ((terms_version is null) = (terms_acknowledged_at is null)),
+
     created_at timestamptz default timezone('utc'::text, now()) not null,
     updated_at timestamptz default timezone('utc'::text, now()) not null
 );
@@ -1465,7 +1471,10 @@ grant execute on function public.list_public_items(integer, integer, text, date,
 drop function if exists public.get_item_public(uuid);
 
 -- US-43 adds received_by_name to the projection (staff callers only), so
--- the OUT list changes and the old signature is dropped first.
+-- the OUT list changes and the old signature is dropped first. Issue #256
+-- adds a cash gate to row selection: a cash row is returned only to the
+-- central admin or to active staff of the holding office; everyone else gets
+-- zero rows, like a released item. The RPC contract is unchanged.
 drop function if exists public.get_item_public(uuid);
 
 create or replace function public.get_item_public (item_id_input uuid)
@@ -1518,7 +1527,19 @@ as $$
     from public.items
     join public.offices on items.holding_office_id = offices.id
     where items.id = item_id_input
-      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed');
+      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+      -- [FR-011] A cash row is returned only to the central admin or to active
+      -- staff of the holding office; every other caller gets zero rows, the
+      -- same as a released item.
+      and (
+          not (items.is_cash or items.category = 'Cash')
+          or coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') = 'central_admin'
+          or exists (
+              select 1 from public.offices o
+              where o.id = items.holding_office_id
+                and o.auth_user_id = auth.uid() and o.status = 'active'
+          )
+      );
 $$;
 
 revoke all on function public.get_item_public(uuid) from public;
@@ -3267,6 +3288,9 @@ drop function if exists public.submit_staff_custody(
 drop function if exists public.submit_staff_custody(
     text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector
 );
+drop function if exists public.submit_staff_custody(
+    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text
+);
 
 create or replace function public.submit_staff_custody(
     p_office_id        text,
@@ -3284,7 +3308,8 @@ create or replace function public.submit_staff_custody(
     p_ai_caption       text default null,
     p_text_embedding   vector(384) default null,
     p_image_embedding  vector(512) default null,
-    p_received_by_name text default null
+    p_received_by_name text default null,
+    p_terms_version    text default null
 )
 returns table (
     ref_code text,
@@ -3301,6 +3326,7 @@ declare
     v_is_cash  boolean := false;
     v_amount   numeric(10, 2) := 0.00;
     v_received_by_name text := btrim(coalesce(p_received_by_name, ''));
+    v_terms_version text := nullif(btrim(coalesce(p_terms_version, '')), '');
 begin
     if p_office_id is null or btrim(p_office_id) = '' then
         raise exception 'An intake office is required.' using errcode = '22023';
@@ -3378,7 +3404,7 @@ begin
         holding_office_id, logging_office_id,
         storage_location, embedding, text_embedding, image_embedding,
         is_cash, cash_amount, finder_name, finder_contact,
-        ai_caption, received_by_name
+        ai_caption, received_by_name, terms_version, terms_acknowledged_at
     ) values (
         btrim(p_title),
         btrim(p_description),
@@ -3397,7 +3423,9 @@ begin
         nullif(btrim(coalesce(p_finder_name, '')), ''),
         nullif(btrim(coalesce(p_finder_contact, '')), ''),
         nullif(btrim(coalesce(p_ai_caption, '')), ''),
-        v_received_by_name
+        v_received_by_name,
+        v_terms_version,
+        case when v_terms_version is null then null else now() end
     )
     returning id into v_item_id;
 
@@ -3408,7 +3436,7 @@ end;
 $$;
 
 revoke all on function public.submit_staff_custody(
-    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text
+    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text, text
 ) from public;
 
 -- TEMPORARY (dev mock auth): the web client runs on the anon key because real
@@ -3417,5 +3445,5 @@ revoke all on function public.submit_staff_custody(
 -- session log intake. Revoke the `anon` grant and keep only `authenticated`
 -- once the staff provider signs in for real.
 grant execute on function public.submit_staff_custody(
-    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text
+    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text, text
 ) to anon, authenticated;

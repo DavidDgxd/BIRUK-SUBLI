@@ -30,7 +30,17 @@ alter table public.items
 -- Staff intake: a cash deposit now needs the counted amount, not an optional
 -- value. The RPC rejects null, zero and negative amounts with the same 22023
 -- code the rest of the form errors use.
+--
+-- This replaces the #197 signature that also carries p_terms_version, so the
+-- cash rule and the terms acknowledgement both survive the merge. Drop any
+-- 16-argument copy left by an earlier revision of this migration; on a fresh
+-- database #197 has already removed it and the drop is a no-op.
 -- ============================================================================
+drop function if exists public.submit_staff_custody(
+    text, text, text, text, text, text, vector, date, numeric,
+    text, text, uuid, text, vector, vector, text
+);
+
 create or replace function public.submit_staff_custody(
     p_office_id        text,
     p_title            text,
@@ -47,7 +57,8 @@ create or replace function public.submit_staff_custody(
     p_ai_caption       text default null,
     p_text_embedding   vector(384) default null,
     p_image_embedding  vector(512) default null,
-    p_received_by_name text default null
+    p_received_by_name text default null,
+    p_terms_version    text default null
 )
 returns table (
     ref_code text,
@@ -64,6 +75,7 @@ declare
     v_is_cash  boolean := false;
     v_amount   numeric(10, 2) := 0.00;
     v_received_by_name text := btrim(coalesce(p_received_by_name, ''));
+    v_terms_version text := nullif(btrim(coalesce(p_terms_version, '')), '');
 begin
     if p_office_id is null or btrim(p_office_id) = '' then
         raise exception 'An intake office is required.' using errcode = '22023';
@@ -141,7 +153,7 @@ begin
         holding_office_id, logging_office_id,
         storage_location, embedding, text_embedding, image_embedding,
         is_cash, cash_amount, finder_name, finder_contact,
-        ai_caption, received_by_name
+        ai_caption, received_by_name, terms_version, terms_acknowledged_at
     ) values (
         btrim(p_title),
         btrim(p_description),
@@ -160,7 +172,9 @@ begin
         nullif(btrim(coalesce(p_finder_name, '')), ''),
         nullif(btrim(coalesce(p_finder_contact, '')), ''),
         nullif(btrim(coalesce(p_ai_caption, '')), ''),
-        v_received_by_name
+        v_received_by_name,
+        v_terms_version,
+        case when v_terms_version is null then null else now() end
     )
     returning id into v_item_id;
 
@@ -171,7 +185,7 @@ end;
 $$;
 
 revoke all on function public.submit_staff_custody(
-    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text
+    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text, text
 ) from public;
 
 -- TEMPORARY (dev mock auth): the web client runs on the anon key because real
@@ -180,7 +194,7 @@ revoke all on function public.submit_staff_custody(
 -- session log intake. Revoke the `anon` grant and keep only `authenticated`
 -- once the staff provider signs in for real.
 grant execute on function public.submit_staff_custody(
-    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text
+    text, text, text, text, text, text, vector, date, numeric, text, text, uuid, text, vector, vector, text, text
 ) to anon, authenticated;
 
 -- ============================================================================

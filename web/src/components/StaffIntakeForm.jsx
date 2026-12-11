@@ -25,6 +25,10 @@ import {
   isHighValueCash,
 } from '../lib/categories.js';
 import { intakePrefillFromReport } from '../lib/foundReports.js';
+import {
+  TERMS_VERSION,
+  termsAcknowledgementError,
+} from '../lib/terms.js';
 import { ACCEPTED_IMAGE_TYPES, MAX_SOURCE_BYTES } from '../lib/storage.js';
 
 const ACCEPTED_TYPES = ACCEPTED_IMAGE_TYPES;
@@ -103,6 +107,8 @@ export default function StaffIntakeForm({
   const [receivedByName, setReceivedByName] = useState('');
   const [receivedByError, setReceivedByError] = useState('');
   const [cashErrors, setCashErrors] = useState({});
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [termsError, setTermsError] = useState('');
   const [photo, setPhoto] = useState(null); // { file, url, existingUrl, label }
   const [prefill, setPrefill] = useState(null);
   const [captionSuggestion, setCaptionSuggestion] = useState(null);
@@ -125,6 +131,7 @@ export default function StaffIntakeForm({
   const receivedByRef = useRef(null);
   const fileInputRef = useRef(null);
   const uploadButtonRef = useRef(null);
+  const termsRef = useRef(null);
   const receiptRef = useRef(null);
   const prefillNoticeRef = useRef(null);
   const refCodeRef = useRef(null);
@@ -155,6 +162,9 @@ export default function StaffIntakeForm({
   const receivedByHintId = useId();
   const receivedByErrorId = useId();
   const photoId = useId();
+  const termsId = useId();
+  const termsSummaryId = useId();
+  const termsErrorId = useId();
   const errorId = useId();
 
   const isCash = category === 'Cash';
@@ -430,9 +440,16 @@ export default function StaffIntakeForm({
       uploadButtonRef.current?.focus();
       return;
     }
+    const acknowledgementError = termsAcknowledgementError(termsAccepted);
+    if (acknowledgementError) {
+      setTermsError(acknowledgementError);
+      termsRef.current?.focus();
+      return;
+    }
 
     setError('');
     setCashErrors({});
+    setTermsError('');
     setStatus('submitting');
 
     const controller = new AbortController();
@@ -465,6 +482,7 @@ export default function StaffIntakeForm({
         photoUrl: photo.existingUrl,
         foundReportId: prefill?.reportId ?? null,
         aiCaption: acceptedCaption,
+        termsVersion: termsAccepted ? TERMS_VERSION : null,
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
@@ -524,6 +542,8 @@ export default function StaffIntakeForm({
     setReceivedByName('');
     setReceivedByError('');
     setCashErrors({});
+    setTermsAccepted(false);
+    setTermsError('');
     setPhoto(null);
     setPrefill(null);
     setReceipt(null);
@@ -1174,6 +1194,57 @@ export default function StaffIntakeForm({
           </div>
         </>
       )}
+
+      <div
+        className={`intake-terms${termsError ? ' intake-terms--error' : ''}`}
+      >
+        <p className="intake-terms__title">
+          <Icon name="verified_user" />
+          Before you record this item
+        </p>
+        <p className="intake-terms__text" id={termsSummaryId}>
+          General items are held for 30 days and valuables for 90 days. After
+          that, unclaimed items are donated, recycled or disposed of. Government
+          IDs go back to the issuing authority and perishables are disposed of
+          right away. Cash of ₱1,000 or more is flagged as high value. Unclaimed
+          cash goes to the finder after six months; before then, the owner can
+          claim it with a one-tenth finder reward.
+        </p>
+        <p className="field__hint">
+          <Link to="/terms" target="_blank" rel="noopener noreferrer">
+            Read the full terms and handling rules
+          </Link>{' '}
+          (opens in a new tab).
+        </p>
+        <label className="intake-terms__check" htmlFor={termsId}>
+          <input
+            id={termsId}
+            ref={termsRef}
+            type="checkbox"
+            checked={termsAccepted}
+            required
+            aria-invalid={termsError ? 'true' : undefined}
+            aria-describedby={
+              termsError
+                ? `${termsSummaryId} ${termsErrorId}`
+                : termsSummaryId
+            }
+            onChange={(event) => {
+              setTermsAccepted(event.target.checked);
+              if (event.target.checked) setTermsError('');
+            }}
+          />
+          <span>
+            I have read and accept the terms and handling rules. This item will
+            be recorded with version {TERMS_VERSION}.
+          </span>
+        </label>
+        {termsError && (
+          <p className="field__error" id={termsErrorId} role="alert">
+            {termsError}
+          </p>
+        )}
+      </div>
 
       <div aria-live="polite">
         {error && (

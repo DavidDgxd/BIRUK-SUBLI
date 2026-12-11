@@ -1,4 +1,4 @@
-import { test, expect, openRoute } from './fixtures.js';
+import { test, expect, openRoute, acceptIntakeTerms } from './fixtures.js';
 
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -63,6 +63,7 @@ test('cash intake requires finder details and shows the six-month reward date', 
   await expect(finderContact).toHaveAttribute('required', '');
 
   // Saving without the finder details is blocked with inline field messages.
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
   await expect(page.getByText('Enter the finder’s name')).toBeVisible();
   await expect(
@@ -83,6 +84,7 @@ test('cash intake requires finder details and shows the six-month reward date', 
   expect(submits).toHaveLength(0);
 
   await finderContact.fill('0917 555 1234');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   await expect(
@@ -160,6 +162,7 @@ test('intake records who received the item and blocks without a name (US-43)', a
   expect(submits).toHaveLength(0);
 
   await receivedBy.fill('Rosa Reyes');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
   await expect(page.locator('.receipt-details')).toContainText('Rosa Reyes');
   expect(submits).toHaveLength(1);

@@ -1,4 +1,4 @@
-import { test, expect, openRoute } from './fixtures.js';
+import { test, expect, openRoute, acceptIntakeTerms } from './fixtures.js';
 
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -193,6 +193,7 @@ test('submits the accepted caption as p_ai_caption with a staff-edited p_title',
   await page
     .getByLabel('Private verification notes')
     .fill('Torn inner lining, serial 991287.');
+  await acceptIntakeTerms(page);
   await page.getByRole('button', { name: 'Take into custody' }).click();
 
   await expect(page.getByText('BS-0301')).toBeVisible();

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, ROUTES, openRoute } from './fixtures.js';
+import { test, expect, ROUTES, openRoute, acceptIntakeTerms } from './fixtures.js';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -212,6 +212,7 @@ test.describe('a11y /staff/intake receipt with lost-report flags', () => {
       await page
         .getByLabel('Private verification notes')
         .fill('Wooden handle, small tear near the canopy.');
+      await acceptIntakeTerms(page);
       await page.getByRole('button', { name: 'Take into custody' }).click();
       await expect(
         page.getByRole('heading', { name: 'Possible lost-item matches' }),
@@ -274,6 +275,7 @@ test.describe('a11y /staff/intake receipt for Documents / IDs', () => {
       await page
         .getByLabel('Private verification notes')
         .fill('Student ID, name and number visible.');
+      await acceptIntakeTerms(page);
       await page.getByRole('button', { name: 'Take into custody' }).click();
       await expect(page.getByLabel('English announcement')).toHaveValue(
         /Found a document or ID at/,
