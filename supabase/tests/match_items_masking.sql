@@ -30,7 +30,7 @@ begin
     if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                    where n.nspname = 'auth' and p.proname = 'uid') then
         execute $fn$create function auth.uid() returns uuid language sql stable as
-            'select nullif(current_setting(''request.jwt.claims'', true)::jsonb ->> ''sub'', '''')::uuid'$fn$;
+            'select (nullif(current_setting(''request.jwt.claims'', true), '''')::jsonb ->> ''sub'')::uuid'$fn$;
     end if;
     if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                    where n.nspname = 'auth' and p.proname = 'jwt') then
@@ -45,8 +45,8 @@ end $$;
 create function pg_temp.as_user(p_sub text, p_role text default null) returns void language sql as $$
     select set_config('request.jwt.claims',
         jsonb_build_object('sub', nullif(p_sub, ''), 'app_metadata',
-            case when p_role is null then '{}'::jsonb else jsonb_build_object('role', p_role) end)::text, true),
-           set_config('request.jwt.claim.sub', coalesce(p_sub, ''), true)
+            case when p_role is null then '{}'::jsonb else jsonb_build_object('role', p_role) end)::text, false),
+           set_config('request.jwt.claim.sub', coalesce(p_sub, ''), false)
 $$;
 
 -- Issue #256: the cash-page predicate matches offices by auth_user_id and a
