@@ -640,6 +640,13 @@ create table if not exists public.items (
     -- Cash is kept discreet; monetary figures are excluded from announcements.
     is_cash boolean default false not null,
     cash_amount numeric(10, 2) default 0.00,
+    -- US-46: derived from the counted amount instead of being set by hand, so
+    -- the flag cannot drift from the record. Only staff read paths select it.
+    is_high_value_cash boolean generated always as (
+        category = 'Cash'
+        and cash_amount is not null
+        and cash_amount >= 1000
+    ) stored,
     reward_date date,                                  -- Evaluated via trigger: date_received + 6 months
     finder_name text,                                  -- Mandatory for cash to fulfill the reward claim
     finder_contact text,
@@ -658,6 +665,12 @@ create table if not exists public.items (
             nullif(btrim(finder_name), '') is not null
             and nullif(btrim(finder_contact), '') is not null
         )
+    ),
+
+    -- US-46: new and corrected cash rows must carry a counted amount. Legacy
+    -- rows with a null amount stay valid and are fixed through the counter RPC.
+    constraint items_cash_amount_positive check (
+        not is_cash or cash_amount is null or cash_amount > 0
     ),
 
     -- In-Person Counter Release Verification:
@@ -1692,6 +1705,8 @@ grant execute on function public.dismiss_lost_report_match(uuid, uuid)
 drop function if exists public.release_item_at_counter(uuid, text, text, text, text);
 -- US-43 adds p_released_by_name, dropping the seven-argument signature first.
 drop function if exists public.release_item_at_counter(uuid, text, text, text, text, text, text);
+-- US-46 adds p_high_value_acknowledged, dropping the eight-argument signature.
+drop function if exists public.release_item_at_counter(uuid, text, text, text, text, text, text, text);
 
 create or replace function public.release_item_at_counter(
     p_item_id uuid,
@@ -1701,7 +1716,8 @@ create or replace function public.release_item_at_counter(
     p_release_notes text default null,
     p_cancel_reason text default null,
     p_one_tenth_reward_receipt_no text default null,
-    p_released_by_name text default null
+    p_released_by_name text default null,
+    p_high_value_acknowledged boolean default false
 )
 returns void
 language plpgsql
@@ -1715,6 +1731,7 @@ declare
     v_is_cash boolean;
     v_cash_amount numeric(10, 2);
     v_reward_date date;
+    v_is_high_value boolean;
     v_today date := (now() at time zone 'Asia/Manila')::date;
     v_past_due boolean;
     v_claimant_name text := btrim(coalesce(p_claimant_name, ''));
@@ -1758,8 +1775,10 @@ begin
     -- Lock the custody row before deciding. A second officer cannot release the
     -- same item concurrently, and a transfer cannot move it out from under the
     -- release between this check and the update.
-    select holding_office_id, status, is_cash, cash_amount, reward_date
-      into v_holding_office_id, v_status, v_is_cash, v_cash_amount, v_reward_date
+    select holding_office_id, status, is_cash, cash_amount, reward_date,
+           is_high_value_cash
+      into v_holding_office_id, v_status, v_is_cash, v_cash_amount, v_reward_date,
+           v_is_high_value
     from public.items
     where id = p_item_id
     for update;
@@ -1781,6 +1800,15 @@ begin
     if v_status <> 'held' then
         raise exception 'Item % has already been released or is no longer held.', p_item_id
             using errcode = '55000';
+    end if;
+
+    -- US-46: high-value cash only leaves the counter once the officer confirms
+    -- the claimant correctly stated the amount and the bills or coins. This
+    -- check also protects a direct RPC call that skips the web form.
+    if coalesce(v_is_high_value, false)
+        and not coalesce(p_high_value_acknowledged, false) then
+        raise exception 'Confirm the claimant correctly stated the amount and the bills or coins.'
+            using errcode = '22023';
     end if;
 
     -- Past the six-month reward date, unclaimed cash owes the finder the Art.
@@ -1838,10 +1866,10 @@ end;
 $$;
 
 revoke all on function public.release_item_at_counter(
-    uuid, text, text, text, text, text, text, text
+    uuid, text, text, text, text, text, text, text, boolean
 ) from public, anon;
 grant execute on function public.release_item_at_counter(
-    uuid, text, text, text, text, text, text, text
+    uuid, text, text, text, text, text, text, text, boolean
 ) to authenticated;
 
 
@@ -2006,6 +2034,7 @@ returns table (
     title text,
     category text,
     status text,
+    is_high_value_cash boolean,
     holding_office_name text,
     received_by_name text,
     -- Finder payout (Civil Code Art. 719)
@@ -2067,6 +2096,7 @@ begin
             i.title,
             i.category,
             i.status,
+            i.is_high_value_cash,
             holder.name,
             i.received_by_name,
             i.finder_payout_name,
@@ -2146,6 +2176,92 @@ revoke all on function public.transfer_item_custody(uuid, text) from public, ano
 grant execute on function public.transfer_item_custody(uuid, text) to authenticated;
 
 -- ============================================================================
+-- 9b. RPC: RECORD A CASH AMOUNT ON AN EXISTING ITEM (US-46)
+-- Cash rows recorded before US-46 may have a null amount. Counter staff at the
+-- holding office can correct that without touching the public API. The update
+-- recomputes the generated is_high_value_cash flag automatically.
+-- ============================================================================
+create or replace function public.set_item_cash_amount(
+    p_item_id uuid,
+    p_cash_amount numeric
+)
+returns table (
+    cash_amount numeric,
+    is_high_value_cash boolean
+)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+    v_office_id text;
+    v_holding_office_id text;
+    v_status text;
+    v_is_cash boolean;
+    v_amount numeric(10, 2);
+begin
+    if p_item_id is null then
+        raise exception 'An item is required.'
+            using errcode = '22023';
+    end if;
+    if p_cash_amount is null or p_cash_amount <= 0 then
+        raise exception 'A cash amount greater than zero is required.'
+            using errcode = '22023';
+    end if;
+    v_amount := round(p_cash_amount, 2);
+
+    select id into v_office_id
+      from public.offices
+     where auth_user_id = auth.uid() and status = 'active';
+    if v_office_id is null then
+        raise exception 'Only an active office can record a cash amount.'
+            using errcode = '42501';
+    end if;
+
+    select holding_office_id, status, is_cash
+      into v_holding_office_id, v_status, v_is_cash
+      from public.items
+     where id = p_item_id
+     for update;
+    if not found or v_holding_office_id is distinct from v_office_id then
+        raise exception 'Only the office holding item % can record its cash amount.', p_item_id
+            using errcode = '42501';
+    end if;
+    if v_status <> 'held' then
+        raise exception 'Item % is no longer held; its cash amount cannot change.', p_item_id
+            using errcode = '55000';
+    end if;
+    if v_is_cash is not true then
+        raise exception 'Item % is not a cash item.', p_item_id
+            using errcode = '55000';
+    end if;
+
+    update public.items
+       set cash_amount = v_amount,
+           updated_at = timezone('utc'::text, now())
+     where id = p_item_id
+       and holding_office_id = v_office_id
+       and status = 'held'
+       and is_cash = true;
+
+    if not found then
+        raise exception 'Item % could not be updated.', p_item_id
+            using errcode = '55000';
+    end if;
+
+    return query
+        select i.cash_amount, i.is_high_value_cash
+          from public.items i
+         where i.id = p_item_id;
+end;
+$$;
+
+revoke all on function public.set_item_cash_amount(uuid, numeric)
+    from public, anon;
+grant execute on function public.set_item_cash_amount(uuid, numeric)
+    to authenticated;
+
+-- ============================================================================
 -- 10. STAFF ACTION VIEW (US-28)
 -- Cash held by the signed-in office that is due, or due within 14 days, for
 -- the finder payout. Listed once each, judged by the Asia/Manila date.
@@ -2171,6 +2287,7 @@ select
     i.reward_date,
     (i.reward_date - campus.today) as days_until_reward,
     i.cash_amount,
+    i.is_high_value_cash,
     i.finder_name,
     i.finder_contact
 from public.items i
@@ -3290,11 +3407,13 @@ begin
     if lower(v_category) = 'cash' then
         v_is_cash := true;
         v_category := 'Cash';
-        v_amount := coalesce(p_cash_amount, 0.00);
-        if v_amount < 0 then
-            raise exception 'A cash amount cannot be negative.'
+        -- US-46: the counter must count the money. A cash row with no amount
+        -- cannot carry the high-value flag or the reward and release record.
+        if p_cash_amount is null or p_cash_amount <= 0 then
+            raise exception 'A cash amount greater than zero is required.'
                 using errcode = '22023';
         end if;
+        v_amount := round(p_cash_amount, 2);
     end if;
 
     -- ref_code/item_id are the OUT names of the returns-table signature, so the

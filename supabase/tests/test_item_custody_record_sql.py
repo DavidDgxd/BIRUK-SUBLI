@@ -19,6 +19,10 @@ MIGRATION_PATH = ROOT / "supabase" / "migrations" / "20261129180000_us34_item_cu
 US43_SQL = sorted(
     (ROOT / "supabase" / "migrations").glob("*_us43_handler_names.sql")
 )[0]
+# US-46 re-creates the function again to add the high-value flag.
+US46_SQL = sorted(
+    (ROOT / "supabase" / "migrations").glob("*_us46_high_value_cash.sql")
+)[0]
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
 NAME = "get_item_custody_record"
 
@@ -47,7 +51,7 @@ def statement(sql, prefix):
     return sql[start : sql.index(";", start)]
 
 
-MIGRATION = read(MIGRATION_PATH) + " " + read(US43_SQL)
+MIGRATION = read(MIGRATION_PATH) + " " + read(US43_SQL) + " " + read(US46_SQL)
 SCHEMA = read(SCHEMA_SQL)
 SHIPPED = (MIGRATION, SCHEMA)
 

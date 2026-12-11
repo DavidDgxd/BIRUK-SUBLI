@@ -42,7 +42,40 @@ describe('releaseItemAtCounter', () => {
       p_release_notes: 'Authorization letter on file.',
       p_cancel_reason: null,
       p_one_tenth_reward_receipt_no: null,
+      p_high_value_acknowledged: false,
     });
+  });
+
+  it('requires the acknowledgment before releasing high-value cash', async () => {
+    await expect(
+      releaseItemAtCounter({
+        ...baseRelease,
+        highValueCash: true,
+        highValueAcknowledged: false,
+      }),
+    ).rejects.toMatchObject({
+      name: 'ItemReleaseError',
+      code: 'validation',
+      message:
+        'Confirm the claimant correctly stated the amount and the bills or coins.',
+    });
+
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('sends the acknowledgment once the high-value box is ticked', async () => {
+    rpc.mockReturnValue(resolvedRpc());
+
+    await releaseItemAtCounter({
+      ...baseRelease,
+      highValueCash: true,
+      highValueAcknowledged: true,
+    });
+
+    expect(rpc).toHaveBeenCalledWith(
+      'release_item_at_counter',
+      expect.objectContaining({ p_high_value_acknowledged: true }),
+    );
   });
 
   it.each([

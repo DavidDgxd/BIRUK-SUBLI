@@ -40,6 +40,7 @@ describe('listCashReminders', () => {
     for (const column of [
       'reminder_type',
       'reward_date',
+      'is_high_value_cash',
       'finder_name',
       'finder_contact',
     ]) {
@@ -73,6 +74,7 @@ describe('fetchCashHolding', () => {
       data: {
         is_cash: true,
         cash_amount: '1500.00',
+        is_high_value_cash: true,
         reward_date: '2026-05-20',
         finder_name: 'Ana Reyes',
       },
@@ -83,12 +85,13 @@ describe('fetchCashHolding', () => {
     await expect(fetchCashHolding('item-1')).resolves.toEqual({
       isCash: true,
       cashAmount: 1500,
+      isHighValueCash: true,
       rewardDate: '2026-05-20',
       finderName: 'Ana Reyes',
     });
     expect(from).toHaveBeenCalledWith('items');
     expect(query.select).toHaveBeenCalledWith(
-      'is_cash, cash_amount, reward_date, finder_name',
+      'is_cash, cash_amount, is_high_value_cash, reward_date, finder_name',
     );
     expect(query.eq).toHaveBeenCalledWith('id', 'item-1');
   });
@@ -98,6 +101,7 @@ describe('fetchCashHolding', () => {
     await expect(fetchCashHolding('item-1')).resolves.toEqual({
       isCash: false,
       cashAmount: null,
+      isHighValueCash: false,
       rewardDate: null,
       finderName: '',
     });

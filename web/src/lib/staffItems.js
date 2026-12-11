@@ -83,15 +83,24 @@ export function receivedRangeError(
  * `received` optionally narrows the list to items whose `date_received` falls
  * between `from` and `to`, both inclusive (#239). Validate the pair with
  * receivedRangeError() first; an empty end leaves that side open.
+ *
+ * `highValueOnly` narrows the list to the US-46 flag, so the counter can pull
+ * up the cash that needs the locked cabinet or the release acknowledgment.
  */
-export function filterHeldItems(items, query, received = {}) {
+export function filterHeldItems(
+  items,
+  query,
+  received = {},
+  highValueOnly = false,
+) {
   const rows = Array.isArray(items) ? items : [];
   const needle = normalizeSearchText(query).toLowerCase();
   const from = calendarDay(received?.from);
   const to = calendarDay(received?.to);
-  if (!needle && !from && !to) return rows;
+  if (!needle && !from && !to && !highValueOnly) return rows;
 
   return rows.filter((item) => {
+    if (highValueOnly && item?.is_high_value_cash !== true) return false;
     if (from || to) {
       const day = String(item?.date_received ?? '').slice(0, 10);
       if (!DAY.test(day)) return false;
@@ -120,7 +129,7 @@ export async function listHeldItems({ officeId, signal }) {
   let query = supabase
     .from('items')
     .select(
-      'id, ref_code, title, category, date_received, storage_location, description',
+      'id, ref_code, title, category, date_received, storage_location, description, is_high_value_cash',
     )
     .eq('holding_office_id', officeId)
     .eq('status', 'held')

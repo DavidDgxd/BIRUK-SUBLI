@@ -12,7 +12,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION_SQL = ROOT / "supabase" / "migrations" / "20261127180000_us28_cash_reminders.sql"
+# US-46 re-creates the view to add the high-value flag.
+US46_SQL = sorted(
+    (ROOT / "supabase" / "migrations").glob("*_us46_high_value_cash.sql")
+)[0]
 SCHEMA_SQL = ROOT / "ai-service" / "supabase" / "schema.sql"
+MIGRATION_SQLS = (MIGRATION_SQL, US46_SQL)
 CAMPUS_TODAY = "(now() at time zone 'asia/manila')::date"
 
 
@@ -61,16 +66,18 @@ class CashReminderViewTests(unittest.TestCase):
             self.assertIn(column, view)
 
     def test_migration_view(self):
-        self.assert_view(MIGRATION_SQL)
+        for path in MIGRATION_SQLS:
+            self.assert_view(path)
 
     def test_schema_mirror_view(self):
         self.assert_view(SCHEMA_SQL)
 
     def test_schema_mirror_matches_migration(self):
-        self.assertEqual(last_view(read(MIGRATION_SQL)), last_view(read(SCHEMA_SQL)))
+        migration = " ".join(read(path) for path in MIGRATION_SQLS)
+        self.assertEqual(last_view(migration), last_view(read(SCHEMA_SQL)))
 
     def test_anon_cannot_read(self):
-        for path in (MIGRATION_SQL, SCHEMA_SQL):
+        for path in (*MIGRATION_SQLS, SCHEMA_SQL):
             sql = read(path)
             self.assertIn("revoke all on public.staff_reminders_view from anon, public;", sql)
             self.assertNotIn("grant select on public.staff_reminders_view to anon", sql)

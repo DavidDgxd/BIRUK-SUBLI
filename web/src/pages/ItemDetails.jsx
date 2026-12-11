@@ -3,12 +3,14 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import SiteHeader from '../components/SiteHeader.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
 import FinderPayoutForm from '../components/FinderPayoutForm.jsx';
+import HighValueCashBadge from '../components/HighValueCashBadge.jsx';
 import { PayoutReceipt, ReleaseRecord } from '../components/CustodyRecord.jsx';
 import Icon from '../components/Icon.jsx';
 import PrivateNotes from '../components/PrivateNotes.jsx';
 import { useStaffAuth } from '../context/StaffAuthContext.jsx';
 import { fetchCustodyRecord } from '../lib/itemCustody.js';
 import { fetchPublicItem } from '../lib/itemDetails.js';
+import { setItemCashAmount } from '../lib/itemCashAmount.js';
 import { releaseItemAtCounter } from '../lib/itemRelease.js';
 import { validateHandlerName } from '../lib/handlerName.js';
 import { fetchPrivateNotes } from '../lib/staffItems.js';
@@ -105,7 +107,12 @@ export default function ItemDetails() {
   const [cancelReason, setCancelReason] = useState('');
   const [oneTenthReceipt, setOneTenthReceipt] = useState('');
   const [paidOut, setPaidOut] = useState(null);
-  const [cashHolding, setCashHolding] = useState(null); // { itemId, isCash, cashAmount, rewardDate, finderName, failed }
+  const [cashHolding, setCashHolding] = useState(null); // { itemId, isCash, cashAmount, isHighValueCash, rewardDate, finderName, failed }
+  const [cashEntryAmount, setCashEntryAmount] = useState('');
+  const [cashEntryStatus, setCashEntryStatus] = useState('idle');
+  const [cashEntryError, setCashEntryError] = useState('');
+  const [cashEntrySaved, setCashEntrySaved] = useState(null);
+  const [highValueAcknowledged, setHighValueAcknowledged] = useState(false);
   const [custody, setCustody] = useState(null); // { key, record } or { key, error }
   const [privateNotes, setPrivateNotes] = useState(null); // { itemId, notes } or { itemId, failed }
   const headingRef = useRef(null);
@@ -119,6 +126,8 @@ export default function ItemDetails() {
   const releasedByRef = useRef(null);
   const cancelReasonRef = useRef(null);
   const oneTenthReceiptRef = useRef(null);
+  const highValueAckRef = useRef(null);
+  const cashEntryRef = useRef(null);
   const releaseNameId = useId();
   const releaseIdFieldId = useId();
   const releasedById = useId();
@@ -126,6 +135,10 @@ export default function ItemDetails() {
   const releaseNotesId = useId();
   const cancelReasonId = useId();
   const oneTenthReceiptId = useId();
+  const highValueAckId = useId();
+  const cashEntryId = useId();
+  const cashEntryHintId = useId();
+  const cashEntryErrorId = useId();
 
   // Identifies the fetch in flight, so a slow response for a previously viewed
   // item cannot overwrite the one now on screen.
@@ -169,6 +182,12 @@ export default function ItemDetails() {
     setCancelReason('');
     setOneTenthReceipt('');
     setPaidOut(null);
+    setCashHolding(null);
+    setCashEntryAmount('');
+    setCashEntryStatus('idle');
+    setCashEntryError('');
+    setCashEntrySaved(null);
+    setHighValueAcknowledged(false);
   }, [id]);
 
   const loading = outcome?.key !== key;
@@ -255,23 +274,16 @@ export default function ItemDetails() {
     if (paidOut) paidOutNoteRef.current?.focus();
   }, [paidOut]);
 
-  const canTransfer = Boolean(
+  const staffHoldsItem = Boolean(
     item &&
     staffOffice &&
-    !releasedTo &&
-    !paidOut &&
     item.status === 'held' &&
     item.holding_office_id === staffOffice.id,
   );
 
-  const canRelease = Boolean(
-    item &&
-    staffOffice &&
-    !releasedTo &&
-    !paidOut &&
-    item.status === 'held' &&
-    item.holding_office_id === staffOffice.id,
-  );
+  const canTransfer = Boolean(staffHoldsItem && !releasedTo && !paidOut);
+
+  const canRelease = Boolean(staffHoldsItem && !releasedTo && !paidOut);
 
   // #205: the office holding the item reads its private verification notes,
   // on the live item and on a closed item's custody record alike. The items
@@ -307,9 +319,10 @@ export default function ItemDetails() {
 
   // Cash released to its owner owes the finder one-tenth (Civil Code Art. 720,
   // US-28). The public projection leaves the amount out, so the holding office
-  // reads it from the items table only when it can release the item.
+  // reads it from the items table. US-46 also uses this read to flag high-value
+  // cash and to offer the amount entry for a legacy null amount.
   useEffect(() => {
-    if (!canRelease) return undefined;
+    if (!staffHoldsItem) return undefined;
 
     const controller = new AbortController();
     fetchCashHolding(id, controller.signal)
@@ -325,9 +338,17 @@ export default function ItemDetails() {
       });
 
     return () => controller.abort();
-  }, [canRelease, id]);
+  }, [staffHoldsItem, id]);
 
   const releasingCash = cashHolding?.itemId === id && cashHolding.isCash;
+  const cashHighValue =
+    releasingCash && cashHolding.isHighValueCash === true;
+  // Legacy cash rows may predate the required amount (US-46). The officer can
+  // record it from this page; the RPC recomputes the high-value flag.
+  const cashAmountMissing =
+    releasingCash &&
+    !cashHolding.failed &&
+    (cashHolding.cashAmount == null || cashHolding.cashAmount <= 0);
   const cashCheckFailed = cashHolding?.itemId === id && cashHolding.failed;
   // The cash check for this item has loaded or failed; handleRelease runs it
   // itself when a confirm arrives first.
@@ -472,6 +493,17 @@ export default function ItemDetails() {
       }
     }
 
+    // US-46: high-value cash only leaves the counter after the officer confirms
+    // the claimant correctly stated the amount and the bills or coins.
+    if (holding.isHighValueCash === true && !highValueAcknowledged) {
+      setReleaseStatus('idle');
+      setReleaseError(
+        'Confirm the claimant correctly stated the amount and the bills or coins.',
+      );
+      highValueAckRef.current?.focus();
+      return;
+    }
+
     // Past the six-month reward date the owner claim must record why the
     // pending finder payout is cancelled and the one-tenth reward receipt.
     const art720 =
@@ -507,6 +539,8 @@ export default function ItemDetails() {
         cancelReason: art720 ? cancelReason : null,
         oneTenthRewardReceiptNumber: art720 ? oneTenthReceipt : null,
         cashRewardDue: art720,
+        highValueCash: holding.isHighValueCash === true,
+        highValueAcknowledged,
       });
       setReleasedTo(released.claimantName);
       setClaimantName('');
@@ -516,6 +550,7 @@ export default function ItemDetails() {
       setReleaseNotes('');
       setCancelReason('');
       setOneTenthReceipt('');
+      setHighValueAcknowledged(false);
       setReleaseStatus('idle');
       loadReleaseRecord(id);
     } catch (releaseFailure) {
@@ -529,10 +564,56 @@ export default function ItemDetails() {
     }
   }
 
+  async function handleCashAmount(event) {
+    event.preventDefault();
+    if (cashEntryStatus === 'saving') return;
+    setCashEntryError('');
+
+    const text = cashEntryAmount.trim();
+    const value = Number(text);
+    if (!text || !Number.isFinite(value) || value <= 0) {
+      setCashEntryError('Enter the amount counted.');
+      cashEntryRef.current?.focus();
+      return;
+    }
+
+    setCashEntryStatus('saving');
+    try {
+      const saved = await setItemCashAmount({
+        itemId: id,
+        cashAmount: value,
+      });
+      setCashHolding((current) =>
+        current?.itemId === id
+          ? {
+              ...current,
+              cashAmount: saved.cashAmount,
+              isHighValueCash: saved.isHighValueCash,
+            }
+          : current,
+      );
+      setCashEntrySaved(saved.cashAmount);
+      setCashEntryAmount('');
+      setCashEntryStatus('idle');
+    } catch (entryFailure) {
+      if (entryFailure.name === 'AbortError') return;
+      if (import.meta.env.DEV) {
+        console.error('[ItemDetails] cash amount', entryFailure);
+      }
+      setCashEntryStatus('idle');
+      setCashEntryError(
+        entryFailure.code === 'validation'
+          ? entryFailure.message
+          : 'We could not save the cash amount. Please try again.',
+      );
+    }
+  }
+
   function handlePaidOut(recorded) {
     setPaidOut({
       ...recorded,
       amount: cashHolding?.cashAmount ?? null,
+      isHighValueCash: cashHolding?.isHighValueCash === true,
       staff: staffOffice?.name ?? null,
       at: new Date().toISOString(),
     });
@@ -658,6 +739,11 @@ export default function ItemDetails() {
                   Held at {custodyRecord.holdingOfficeName}. Received by{' '}
                   {custodyRecord.receivedByName ?? 'Not recorded'}.
                 </p>
+                {custodyRecord.isHighValueCash && (
+                  <div className="cash-badge-row">
+                    <HighValueCashBadge />
+                  </div>
+                )}
                 <p className="status-note">
                   <Icon name="lock" />
                   <span>
@@ -670,12 +756,16 @@ export default function ItemDetails() {
               {notesState && <PrivateNotes state={notesState} />}
 
               {custodyRecord.payout && (
-                <PayoutReceipt payout={custodyRecord.payout} />
+                <PayoutReceipt
+                  payout={custodyRecord.payout}
+                  isHighValueCash={custodyRecord.isHighValueCash}
+                />
               )}
               {custodyRecord.release && (
                 <ReleaseRecord
                   release={custodyRecord.release}
                   ownerClaim={custodyRecord.ownerClaim}
+                  isHighValueCash={custodyRecord.isHighValueCash}
                 />
               )}
             </>
@@ -721,6 +811,12 @@ export default function ItemDetails() {
                     {match?.percent != null &&
                       ` ${match.percent}% search match.`}
                   </p>
+
+                  {cashHighValue && (
+                    <div className="cash-badge-row">
+                      <HighValueCashBadge />
+                    </div>
+                  )}
 
                   {releasedTo && (
                     <p
@@ -805,12 +901,21 @@ export default function ItemDetails() {
 
               {notesState && <PrivateNotes state={notesState} />}
 
-              {paidOut && <PayoutReceipt payout={paidOut} />}
+              {paidOut && (
+                <PayoutReceipt
+                  payout={paidOut}
+                  isHighValueCash={paidOut.isHighValueCash === true}
+                />
+              )}
 
               {releasedTo && releaseRecordState?.record && (
                 <ReleaseRecord
                   release={releaseRecordState.record.release}
                   ownerClaim={releaseRecordState.record.ownerClaim}
+                  isHighValueCash={
+                    releaseRecordState.record.isHighValueCash === true ||
+                    cashHighValue
+                  }
                 />
               )}
 
@@ -846,6 +951,93 @@ export default function ItemDetails() {
                     </>
                   )}
                 </div>
+              )}
+
+              {cashAmountMissing && (
+                <section
+                  className="staff-tools"
+                  aria-labelledby="cash-amount-title"
+                >
+                  <h2 id="cash-amount-title">Cash amount not recorded</h2>
+                  <p className="staff-tools__lead">
+                    This cash was logged before an amount was required. Count
+                    the money and enter it so the reward and the high-value
+                    flag are correct.
+                  </p>
+                  <form
+                    className="staff-form"
+                    aria-label="Record cash amount"
+                    onSubmit={handleCashAmount}
+                    noValidate
+                  >
+                    <div className="field">
+                      <label className="field__label" htmlFor={cashEntryId}>
+                        Amount counted
+                      </label>
+                      <input
+                        id={cashEntryId}
+                        ref={cashEntryRef}
+                        className="field__control"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        value={cashEntryAmount}
+                        required
+                        disabled={cashEntryStatus === 'saving'}
+                        aria-describedby={
+                          cashEntryError
+                            ? `${cashEntryHintId} ${cashEntryErrorId}`
+                            : cashEntryHintId
+                        }
+                        aria-invalid={cashEntryError ? 'true' : undefined}
+                        onChange={(event) => {
+                          setCashEntryAmount(event.target.value);
+                          if (cashEntryError) setCashEntryError('');
+                        }}
+                      />
+                      <p className="field__hint" id={cashEntryHintId}>
+                        Staff-only and never shown in public search. ₱1,000.00
+                        or more is high value.
+                      </p>
+                      {cashEntryError && (
+                        <p
+                          className="field__error"
+                          id={cashEntryErrorId}
+                          role="alert"
+                        >
+                          {cashEntryError}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="submit"
+                      className="btn btn--primary"
+                      disabled={cashEntryStatus === 'saving'}
+                    >
+                      <Icon
+                        name={
+                          cashEntryStatus === 'saving'
+                            ? 'hourglass_top'
+                            : 'payments'
+                        }
+                      />
+                      {cashEntryStatus === 'saving'
+                        ? 'Saving…'
+                        : 'Save cash amount'}
+                    </button>
+                  </form>
+                </section>
+              )}
+
+              {cashEntrySaved != null && !cashAmountMissing && (
+                <p className="status-note" role="status">
+                  <Icon name="check_circle" />
+                  <span>
+                    Cash amount saved. The high-value flag has been updated.
+                  </span>
+                </p>
               )}
 
               {(canRelease || canTransfer) && (
@@ -1097,6 +1289,33 @@ export default function ItemDetails() {
                           disabled={releaseStatus === 'saving'}
                         />
                       </div>
+
+                      {cashHighValue && (
+                        <div className="field">
+                          <label
+                            className="check-toggle"
+                            htmlFor={highValueAckId}
+                          >
+                            <input
+                              id={highValueAckId}
+                              ref={highValueAckRef}
+                              type="checkbox"
+                              checked={highValueAcknowledged}
+                              onChange={(event) => {
+                                setHighValueAcknowledged(event.target.checked);
+                                setReleaseError('');
+                              }}
+                              disabled={releaseStatus === 'saving'}
+                            />
+                            Claimant correctly stated the amount and the bills
+                            or coins
+                          </label>
+                          <p className="field__hint">
+                            High-value cash. Count the bills or coins with the
+                            claimant before you hand it over.
+                          </p>
+                        </div>
+                      )}
 
                       <div aria-live="polite">
                         {releaseError && (

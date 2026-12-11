@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
+import HighValueCashBadge from './HighValueCashBadge.jsx';
 import Icon from './Icon.jsx';
 
 function formatReceivedDate(value) {
@@ -39,6 +40,7 @@ function HeldItemRow({ item }) {
           <span className="staff-item__meta">
             <span className="staff-item__ref">{item.ref_code}</span>
             {item.category && <span>{item.category}</span>}
+            {item.is_high_value_cash && <HighValueCashBadge />}
             {received && <span>Received {received}</span>}
           </span>
           {item.storage_location && (
@@ -67,19 +69,29 @@ function HeldItemRow({ item }) {
   );
 }
 
-function HeldItemsList({ items, officeName, query, range = '' }) {
+function HeldItemsList({
+  items,
+  officeName,
+  query,
+  range = '',
+  highValueOnly = false,
+}) {
   const received = range ? ` received ${range}` : '';
+  const highValue = highValueOnly ? ' high value' : '';
   const label = query
-    ? `Held items matching ${query}${received}`
+    ? `Held items matching ${query}${received}${highValue}`
     : range
-      ? `Held items${received}`
-      : `Items held at ${officeName ?? 'your office'}`;
+      ? `Held items${received}${highValue}`
+      : highValueOnly
+        ? `High-value cash held at ${officeName ?? 'your office'}`
+        : `Items held at ${officeName ?? 'your office'}`;
   const count = `${items.length} held ${items.length === 1 ? 'item' : 'items'}`;
 
   return (
     <section className="staff-items" aria-label={label}>
       <p className="results__count" role="status">
         {query ? `${count} matching “${query}”${received}` : `${count}${received}`}
+        {highValueOnly ? ' · high value only' : ''}
       </p>
       <ul className="staff-items__list">
         {items.map((item) => (
@@ -102,6 +114,7 @@ export default function StaffSearchResults({
   query = '',
   receivedFrom = '',
   receivedTo = '',
+  highValueOnly = false,
   loading = false,
   loadError = '',
   lostCode = false,
@@ -117,7 +130,7 @@ export default function StaffSearchResults({
   const hasQuery = cleanQuery.length > 0;
   // Only an applied, valid range arrives here; the page drops an invalid one.
   const range = describeReceivedRange(receivedFrom, receivedTo);
-  const hasFilter = hasQuery || Boolean(range);
+  const hasFilter = hasQuery || Boolean(range) || highValueOnly;
   const lostBusy = lostCode && (lostStatus === 'idle' || lostStatus === 'loading');
   const lostFound = lostCode && lostStatus === 'found' && lostReport;
   // An office that holds nothing keeps its empty state when only dates are
@@ -184,6 +197,7 @@ export default function StaffSearchResults({
           officeName={officeName}
           query={cleanQuery}
           range={range}
+          highValueOnly={highValueOnly}
         />
       )}
 
@@ -268,11 +282,13 @@ export default function StaffSearchResults({
         <section className="state" role="status">
           <h3 className="state__title">No matches found</h3>
           <p className="state__text">
-            {!range
-              ? `No held item matches “${cleanQuery}”. Try a title, category or BS- reference code.`
-              : hasQuery
+            {hasQuery
+              ? range
                 ? `No held item matching “${cleanQuery}” was received ${range}. Try a wider date range or a different search.`
-                : `No held item was received ${range}. Try a wider date range.`}
+                : `No held item matches “${cleanQuery}”. Try a title, category or BS- reference code.`
+              : range
+                ? `No held item was received ${range}. Try a wider date range.`
+                : 'No held cash is marked high value. Clear the filter to see all held items.'}
           </p>
         </section>
       )}
