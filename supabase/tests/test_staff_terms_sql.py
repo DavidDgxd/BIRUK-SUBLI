@@ -39,6 +39,21 @@ def body(sql, name):
     return sql[opening : sql.index("$$", opening)].strip()
 
 
+def last_definition_start(sql, name):
+    return sql.rindex(f"create or replace function public.{name}")
+
+
+def last_header(sql, name):
+    start = last_definition_start(sql, name)
+    return sql[start : sql.index("as $$", start)]
+
+
+def last_body(sql, name):
+    start = last_definition_start(sql, name)
+    opening = sql.index("$$", start) + 2
+    return sql[opening : sql.index("$$", opening)].strip()
+
+
 MIGRATION = read(MIGRATIONS / MIGRATION_FILE)
 SCHEMA = read(SCHEMA_SQL)
 SHIPPED = (MIGRATION, SCHEMA)
@@ -180,11 +195,17 @@ class IntakeRpc(unittest.TestCase):
 
 class SchemaMirror(unittest.TestCase):
     def test_the_intake_rpc_matches_the_migration(self):
-        for part in (header, body):
+        # A later migration may supersede the intake RPC (e.g. #213 changes
+        # its category default); the schema must match the latest shipped
+        # definition, not necessarily this migration's original body.
+        shipped = "\n".join(
+            read(path) for path in sorted(MIGRATIONS.glob("*.sql"))
+        )
+        for part in (last_header, last_body):
             self.assertEqual(
-                part(MIGRATION, INTAKE),
+                part(shipped, INTAKE),
                 part(SCHEMA, INTAKE),
-                f"{INTAKE} drifted between the migration and schema.sql",
+                f"{INTAKE} drifted between the migrations and schema.sql",
             )
 
 
