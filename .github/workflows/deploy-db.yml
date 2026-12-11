@@ -91,4 +91,4 @@ jobs:
           # applied migration, which happens when a migration is renamed at
           # merge time. History was reconciled once, so only new files run.
           supabase db push --password "$SUPABASE_DB_PASSWORD" \
-            --include-all --yes $dry_run
+            --linked --include-all --yes $dry_run
