@@ -284,7 +284,7 @@ test.describe('staff counter lookup', () => {
       );
 
       await openRoute(page, '/staff/items');
-      await page.getByLabel('Citizen reference code').fill('LR-0100');
+      await page.getByLabel('Student or visitor reference code').fill('LR-0100');
       await page.getByRole('button', { name: 'Look Up' }).click();
 
       const panel = page.locator('.counter-close__report');
