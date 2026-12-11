@@ -12,6 +12,7 @@ const PAID_OUT = {
   title: 'Brown envelope',
   category: 'Cash',
   status: 'paid_to_finder',
+  is_high_value_cash: false,
   holding_office_name: 'University of Baguio Security Office',
   received_by_name: 'Rosa Reyes',
   finder_payout_name: 'Ana Reyes',
@@ -67,6 +68,7 @@ describe('mapCustodyRecord', () => {
       title: 'Brown envelope',
       category: 'Cash',
       status: 'paid_to_finder',
+      isHighValueCash: false,
       holdingOfficeName: 'University of Baguio Security Office',
       receivedByName: 'Rosa Reyes',
       payout: {
@@ -102,6 +104,13 @@ describe('mapCustodyRecord', () => {
       staff: 'University of Baguio Security Office',
       at: '2026-11-28T02:00:00Z',
     });
+  });
+
+  it('carries the US-46 high-value flag onto the record', () => {
+    expect(
+      mapCustodyRecord({ ...PAID_OUT, is_high_value_cash: true })
+        .isHighValueCash,
+    ).toBe(true);
   });
 
   it('leaves out the Art. 720 record for an ordinary release', () => {

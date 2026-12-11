@@ -9,6 +9,7 @@ const ITEMS = [
     date_received: '2026-11-01',
     storage_location: 'Locker 2, Bin B',
     description: 'serial 12345',
+    is_high_value_cash: false,
   },
   {
     id: '22222222-2222-4222-8222-222222222222',
@@ -17,6 +18,7 @@ const ITEMS = [
     category: 'Wallet',
     date_received: '2026-11-02',
     storage_location: 'Locker 1, Bin A',
+    is_high_value_cash: false,
   },
   {
     id: '33333333-3333-4333-8333-333333333333',
@@ -25,6 +27,16 @@ const ITEMS = [
     category: 'Government IDs & Documents',
     date_received: '2026-11-03',
     storage_location: null,
+    is_high_value_cash: false,
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444444',
+    ref_code: 'BS-0004',
+    title: 'Cash envelope',
+    category: 'Cash',
+    date_received: '2026-11-04',
+    storage_location: 'Safe 1',
+    is_high_value_cash: true,
   },
 ];
 
@@ -93,7 +105,7 @@ test.describe('staff dashboard search (US-42)', () => {
     await expect(
       page.getByLabel('Search held items and lost-report codes'),
     ).toHaveCount(1);
-    await expect(page.locator('.staff-item')).toHaveCount(3);
+    await expect(page.locator('.staff-item')).toHaveCount(4);
 
     // The list is still the office-scoped, held-only projection.
     const listUrl = itemRequests[0];
@@ -109,6 +121,7 @@ test.describe('staff dashboard search (US-42)', () => {
     // row. They are never search keys and contact details are never selected.
     expect(select).toContain('storage_location');
     expect(select).toContain('description');
+    expect(select).toContain('is_high_value_cash');
     expect(select).not.toContain('contact_info');
 
     // The row shows the storage note and the private verification notes.
@@ -129,13 +142,34 @@ test.describe('staff dashboard search (US-42)', () => {
     await expect(page.locator('.staff-item')).toContainText('Brown wallet');
 
     await page.getByRole('button', { name: 'Clear search' }).click();
-    await expect(page.locator('.staff-item')).toHaveCount(3);
+    await expect(page.locator('.staff-item')).toHaveCount(4);
     await expect(search).toHaveValue('');
     await expect(search).toBeFocused();
 
     // Filtering is local; no lost-report lookup should have run.
     expect(lookups).toEqual([]);
     expect(pageErrors).toEqual([]);
+  });
+
+  test('filters to high-value cash and badges the row', async ({ page }) => {
+    await mockHeldItems(page);
+    await mockLookup(page, () => ({ body: [] }));
+
+    await openRoute(page, '/staff/items');
+    await expect(page.locator('.staff-item')).toHaveCount(4);
+
+    const toggle = page.getByLabel('High value cash only');
+    await toggle.check();
+
+    const row = page
+      .locator('.staff-item')
+      .filter({ hasText: 'Cash envelope' });
+    await expect(page.locator('.staff-item')).toHaveCount(1);
+    await expect(row).toBeVisible();
+    await expect(row.getByText('High value', { exact: true })).toBeVisible();
+
+    await toggle.uncheck();
+    await expect(page.locator('.staff-item')).toHaveCount(4);
   });
 
   test('looks up a lost-report code and hands it to the close panel', async ({
@@ -173,7 +207,7 @@ test.describe('staff dashboard search (US-42)', () => {
     // Clearing the search restores the full held list and hides the report.
     await search.fill('');
     await expect(report).toHaveCount(0);
-    await expect(page.locator('.staff-item')).toHaveCount(3);
+    await expect(page.locator('.staff-item')).toHaveCount(4);
 
     expect(pageErrors).toEqual([]);
   });

@@ -6,7 +6,12 @@ const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 async function openCashItem(
   page,
-  { rewardDate = '2026-05-20', finderName = 'Ana Reyes', cashAmount = 1500 } = {},
+  {
+    rewardDate = '2026-05-20',
+    finderName = 'Ana Reyes',
+    cashAmount = 1500,
+    isHighValueCash,
+  } = {},
 ) {
   await page.route('**/rest/v1/rpc/get_item_public', (route) =>
     route.fulfill({
@@ -34,6 +39,8 @@ async function openCashItem(
       body: JSON.stringify({
         is_cash: true,
         cash_amount: cashAmount,
+        is_high_value_cash:
+          isHighValueCash ?? Number(cashAmount) >= 1000,
         reward_date: rewardDate,
         finder_name: finderName,
       }),
@@ -234,6 +241,11 @@ test.describe('finder cash reward payout (US-34)', () => {
     await release.getByLabel('Claimant name').fill('Maria Santos');
     await release.getByLabel('ID reference').fill('UBID-4921');
     await release.getByLabel('Released by').fill('Juan Dela Cruz');
+    await release
+      .getByLabel(
+        'Claimant correctly stated the amount and the bills or coins',
+      )
+      .check();
 
     // The Art. 720 fields are required before the release can go out.
     await release.getByRole('button', { name: 'Confirm release' }).click();

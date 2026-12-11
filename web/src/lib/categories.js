@@ -209,6 +209,19 @@ const DOCUMENT_CATEGORIES = new Set([
   CAMPUS_DOCUMENT_CATEGORY,
   LEGACY_DOCUMENT_CATEGORY,
 ]);
+
+/**
+ * Cash at or above this amount is high value (US-46). The database derives the
+ * same flag from the stored amount; this copy drives the intake preview and the
+ * counter filter, so keep the two thresholds in step.
+ */
+export const HIGH_VALUE_CASH_THRESHOLD = 1000;
+
+/** True when an amount, numeric or typed, is high-value cash. */
+export function isHighValueCash(amount) {
+  const value = Number(amount);
+  return Number.isFinite(value) && value >= HIGH_VALUE_CASH_THRESHOLD;
+}
 export const isDocumentCategory = (category) =>
   DOCUMENT_CATEGORIES.has(normalizeCategory(category));
 

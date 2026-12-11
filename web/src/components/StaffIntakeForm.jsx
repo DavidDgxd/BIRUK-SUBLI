@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon.jsx';
 import AnnouncementDraft from './AnnouncementDraft.jsx';
+import HighValueCashBadge from './HighValueCashBadge.jsx';
 import LostReportFlags from './LostReportFlags.jsx';
 import { captionImage, captionImageFromUrlOrNull } from '../lib/aiService.js';
 import {
@@ -11,13 +12,19 @@ import {
   shouldApplyCaption,
   truncateAtWordBoundary,
 } from '../lib/captionSuggestion.js';
-import { submitStaffCustody, validateCashFinderDetails, cashRewardDate } from '../lib/staffIntake.js';
+import {
+  submitStaffCustody,
+  validateCashAmount,
+  validateCashFinderDetails,
+  cashRewardDate,
+} from '../lib/staffIntake.js';
 import { validateHandlerName } from '../lib/handlerName.js';
 import {
   CATEGORY_DEFINITIONS,
   categoryDefinition,
   categoryHandling,
   isCashCategory,
+  isHighValueCash,
   isOtherCategory,
 } from '../lib/categories.js';
 import { intakePrefillFromReport } from '../lib/foundReports.js';
@@ -151,6 +158,7 @@ export default function StaffIntakeForm({
   const dateId = useId();
   const cashId = useId();
   const cashHintId = useId();
+  const cashErrorId = useId();
   const finderId = useId();
   const finderHintId = useId();
   const finderErrorId = useId();
@@ -420,15 +428,25 @@ export default function StaffIntakeForm({
       return;
     }
     if (isCash) {
+      const amountError = validateCashAmount({ category, cashAmount });
       const finderErrors = validateCashFinderDetails({
         category,
         finderName,
         finderContact,
       });
-      if (Object.keys(finderErrors).length) {
-        setCashErrors(finderErrors);
-        setError('Enter the finder details required for cash.');
-        (finderErrors.finderName ? finderRef : finderContactRef).current?.focus();
+      const cashIssues = {
+        ...finderErrors,
+        ...(amountError ? { amount: amountError } : {}),
+      };
+      if (Object.keys(cashIssues).length) {
+        setCashErrors(cashIssues);
+        if (amountError) {
+          setError(amountError);
+          cashRef.current?.focus();
+        } else {
+          setError('Enter the finder details required for cash.');
+          (cashIssues.finderName ? finderRef : finderContactRef).current?.focus();
+        }
         return;
       }
     } else {
@@ -1088,25 +1106,48 @@ export default function StaffIntakeForm({
         <>
           <div className="field">
             <label className="field__label" htmlFor={cashId}>
-              Cash amount <span className="field__optional">Optional</span>
+              Cash amount
             </label>
             <input
               id={cashId}
               ref={cashRef}
               className="field__control"
               type="number"
-              min="0"
+              min="0.01"
               step="0.01"
               inputMode="decimal"
               placeholder="0.00"
               value={cashAmount}
-              aria-describedby={cashHintId}
-              onChange={(event) => setCashAmount(event.target.value)}
+              required
+              aria-describedby={
+                cashErrors.amount ? `${cashHintId} ${cashErrorId}` : cashHintId
+              }
+              aria-invalid={cashErrors.amount ? 'true' : undefined}
+              onChange={(event) => {
+                setCashAmount(event.target.value);
+                clearCashError('amount');
+                if (error) setError('');
+              }}
             />
             <p className="field__hint" id={cashHintId}>
-              Not shown in the public listing. Cash is held for six months
-              before the finder can claim the reward.
+              Count the money and enter the amount. Not shown in the public
+              listing. Cash is held for six months before the finder can claim
+              the reward.
             </p>
+            {cashErrors.amount && (
+              <p className="field__error" id={cashErrorId} role="alert">
+                {cashErrors.amount}
+              </p>
+            )}
+            {isHighValueCash(cashAmount) && (
+              <div className="cash-high-value" role="status">
+                <HighValueCashBadge />
+                <span>
+                  Store it in the locked cabinet and hand it to the staff at the
+                  end of the shift.
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="field">

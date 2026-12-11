@@ -18,6 +18,7 @@ const REMINDERS = [
     reward_date: '2026-11-20',
     days_until_reward: -7,
     cash_amount: 1500,
+    is_high_value_cash: true,
     finder_name: 'Ana Reyes',
     finder_contact: '0917 555 0101',
   },
@@ -29,6 +30,7 @@ const REMINDERS = [
     reward_date: '2026-11-27',
     days_until_reward: 0,
     cash_amount: 800,
+    is_high_value_cash: false,
     finder_name: 'Ben Cruz',
     finder_contact: 'ben@example.com',
   },
@@ -40,6 +42,7 @@ const REMINDERS = [
     reward_date: '2026-12-08',
     days_until_reward: 11,
     cash_amount: 250,
+    is_high_value_cash: false,
     finder_name: 'Carla Dizon',
     finder_contact: '0918 555 0103',
   },
@@ -91,6 +94,12 @@ test.describe('cash reminders on /staff/items', () => {
     await expect(dueToday).toContainText('Ben Cruz');
     await expect(dueToday).toContainText('ben@example.com');
 
+    const highValue = panel
+      .getByRole('listitem')
+      .filter({ hasText: 'Envelope of cash' });
+    await expect(highValue.getByText('High value', { exact: true })).toBeVisible();
+    await expect(panel.getByText('High value', { exact: true })).toHaveCount(1);
+
     const approaching = panel
       .getByRole('listitem')
       .filter({ hasText: 'Coin purse' });
@@ -106,6 +115,7 @@ test.describe('cash reminders on /staff/items', () => {
     const select = calls[0].searchParams.get('select');
     expect(select).toContain('finder_name');
     expect(select).toContain('finder_contact');
+    expect(select).toContain('is_high_value_cash');
     expect(pageErrors).toEqual([]);
   });
 
@@ -163,7 +173,10 @@ test.describe('cash reminders on /staff/items', () => {
 test.describe('cash release note (Art. 720)', () => {
   test.use({ signedInAs: 'office' });
 
-  async function openHeldItem(page, { isCash, cashAmount, cashStatus = 200 }) {
+  async function openHeldItem(
+    page,
+    { isCash, cashAmount, isHighValueCash, cashStatus = 200 },
+  ) {
     await page.route('**/rest/v1/rpc/get_item_public', (route) =>
       route.fulfill({
         contentType: 'application/json',
@@ -188,7 +201,12 @@ test.describe('cash release note (Art. 720)', () => {
         contentType: 'application/json',
         body: JSON.stringify(
           cashStatus === 200
-            ? { is_cash: isCash, cash_amount: cashAmount }
+            ? {
+                is_cash: isCash,
+                cash_amount: cashAmount,
+                is_high_value_cash:
+                  isHighValueCash ?? Number(cashAmount) >= 1000,
+              }
             : { message: 'boom' },
         ),
       }),
@@ -217,6 +235,11 @@ test.describe('cash release note (Art. 720)', () => {
     await form.getByLabel('ID reference').fill('UBID-4921');
     await form.getByLabel('Released by').fill('Juan Dela Cruz');
     await form.getByLabel(/Release notes/).fill('Letter on file.');
+    await form
+      .getByLabel(
+        'Claimant correctly stated the amount and the bills or coins',
+      )
+      .check();
     await form.getByRole('button', { name: 'Confirm release' }).click();
 
     await expect.poll(() => calls.length).toBe(1);
@@ -224,6 +247,42 @@ test.describe('cash release note (Art. 720)', () => {
     expect(notes[0]).toBe('Letter on file.');
     expect(notes[1]).toMatch(/150\.00, one-tenth of .*1,500\.00/);
     expect(notes[1]).toContain('Civil Code Art. 720');
+  });
+
+  test('blocks a high-value cash release until the amount is confirmed', async ({
+    page,
+  }) => {
+    const calls = [];
+    await page.route('**/rest/v1/rpc/release_item_at_counter', (route) => {
+      calls.push(route.request().postDataJSON());
+      return route.fulfill({ contentType: 'application/json', body: 'null' });
+    });
+    const form = await openHeldItem(page, { isCash: true, cashAmount: 1500 });
+
+    await expect(
+      page.getByText('High value', { exact: true }),
+    ).toBeVisible();
+    const ack = form.getByLabel(
+      'Claimant correctly stated the amount and the bills or coins',
+    );
+    await expect(ack).not.toBeChecked();
+
+    await form.getByLabel('Claimant name').fill('Maria Santos');
+    await form.getByLabel('ID reference').fill('UBID-4921');
+    await form.getByLabel('Released by').fill('Juan Dela Cruz');
+    await form.getByRole('button', { name: 'Confirm release' }).click();
+
+    await expect(form).toContainText(
+      'Confirm the claimant correctly stated the amount and the bills or coins.',
+    );
+    await expect(ack).toBeFocused();
+    expect(calls).toHaveLength(0);
+
+    await ack.check();
+    await form.getByRole('button', { name: 'Confirm release' }).click();
+
+    await expect.poll(() => calls.length).toBe(1);
+    expect(calls[0].p_high_value_acknowledged).toBe(true);
   });
 
   test('a confirm that beats the cash check still records Art. 720', async ({
@@ -260,7 +319,11 @@ test.describe('cash release note (Art. 720)', () => {
       await cashCheck;
       await route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ is_cash: true, cash_amount: 1500 }),
+        body: JSON.stringify({
+          is_cash: true,
+          cash_amount: 800,
+          is_high_value_cash: false,
+        }),
       });
     });
 

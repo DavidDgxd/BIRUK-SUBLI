@@ -60,6 +60,19 @@ const CASH_FINDER_MESSAGES = {
     'Enter the finder’s phone number or email so they can be reached.',
 };
 
+/* US-46: cash of any amount must be counted at the counter. The wording is
+ * reused by the form and the legacy-amount panel on the item page. */
+export const CASH_AMOUNT_ERROR = 'Enter the amount counted.';
+
+/** The amount message for a cash intake, or '' when it is valid. */
+export function validateCashAmount({ category, cashAmount }) {
+  if (!isCashCategory(category)) return '';
+  const text = String(cashAmount ?? '').trim();
+  const value = Number(text);
+  if (!text || !Number.isFinite(value) || value <= 0) return CASH_AMOUNT_ERROR;
+  return '';
+}
+
 /** Returns per-field messages; empty for non-cash items or complete details. */
 export function validateCashFinderDetails({
   category,
@@ -173,10 +186,13 @@ export async function submitStaffCustody({
     [legacyTextResult.embedding, photoEmbedding].filter(Boolean),
   );
 
-  const amount = Number(cashAmount);
-  const cleanAmount = Number.isFinite(amount)
+  // US-46: a cash intake must carry a counted amount. An empty or non-positive
+  // value is sent as null so the RPC rejects it instead of storing 0.00.
+  const amountText = String(cashAmount ?? '').trim();
+  const amount = Number(amountText);
+  const cleanAmount = Number.isFinite(amount) && amount > 0
     ? Math.round(amount * 100) / 100
-    : 0;
+    : null;
 
   let query = supabase.rpc('submit_staff_custody', {
     p_office_id: officeId,

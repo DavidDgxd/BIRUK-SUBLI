@@ -66,6 +66,7 @@ export function mapCustodyRecord(row) {
     title: row.title,
     category: row.category,
     status: row.status,
+    isHighValueCash: row.is_high_value_cash === true,
     holdingOfficeName: row.holding_office_name,
     receivedByName: row.received_by_name ?? null,
     payout,

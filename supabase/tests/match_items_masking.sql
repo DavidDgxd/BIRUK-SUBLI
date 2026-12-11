@@ -21,10 +21,44 @@ begin
     if not exists (select 1 from pg_roles where rolname = 'service_role') then execute 'create role service_role nologin'; end if;
 end $$;
 
-create table public.offices (id text primary key, name text not null, counter_hours text, address text);
+-- Stand-in for Supabase Auth, on the handler_names.sql pattern: the claims
+-- PostgREST sets drive auth.uid() (sub) and auth.jwt() (the whole token).
+-- Created only when the database does not already provide them.
+do $$
+begin
+    create schema if not exists auth;
+    if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                   where n.nspname = 'auth' and p.proname = 'uid') then
+        execute $fn$create function auth.uid() returns uuid language sql stable as
+            'select (nullif(current_setting(''request.jwt.claims'', true), '''')::jsonb ->> ''sub'')::uuid'$fn$;
+    end if;
+    if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                   where n.nspname = 'auth' and p.proname = 'jwt') then
+        execute $fn$create function auth.jwt() returns jsonb language sql stable as
+            'select coalesce(nullif(current_setting(''request.jwt.claims'', true), '''')::jsonb, ''{}''::jsonb)'$fn$;
+    end if;
+end $$;
+
+-- Switches the caller class for the statements that follow: p_sub feeds
+-- auth.uid(), p_role feeds auth.jwt() -> 'app_metadata' ->> 'role'. A null
+-- value means the claim is absent, i.e. the anonymous or non-admin caller.
+create function pg_temp.as_user(p_sub text, p_role text default null) returns void language sql as $$
+    select set_config('request.jwt.claims',
+        jsonb_build_object('sub', nullif(p_sub, ''), 'app_metadata',
+            case when p_role is null then '{}'::jsonb else jsonb_build_object('role', p_role) end)::text, false),
+           set_config('request.jwt.claim.sub', coalesce(p_sub, ''), false)
+$$;
+
+-- Issue #256: the cash-page predicate matches offices by auth_user_id and a
+-- status of 'active', so the harness offices carry those columns too.
+create table public.offices (
+    id text primary key, name text not null, counter_hours text, address text,
+    auth_user_id uuid, status text
+);
 create table public.items (
     id uuid primary key, ref_code text, title text, category text, status text, image_url text,
-    holding_office_id text references public.offices(id), date_received date, created_at timestamptz,
+    holding_office_id text references public.offices(id), date_received date,
+    received_by_name text, created_at timestamptz,
     is_cash boolean not null default false, embedding vector(512), text_embedding vector(384),
     image_embedding vector(512), search_text text
 );
@@ -43,7 +77,10 @@ language sql as $$ select ('[' || a || ',' || b || ',' || repeat('0,', 509) || '
 create function pg_temp.vec384(a float, b float default 0) returns vector(384)
 language sql as $$ select ('[' || a || ',' || b || ',' || repeat('0,', 381) || '0]')::vector(384) $$;
 
-insert into public.offices values ('office-1', 'Central Office', 'Mon-Fri 8-5', 'University of Baguio Main Lobby');
+insert into public.offices (id, name, counter_hours, address, auth_user_id, status) values
+    ('office-1', 'Central Office', 'Mon-Fri 8-5', 'University of Baguio Main Lobby', '00000000-0000-0000-0000-00000000000a', 'active'),
+    ('office-2', 'Library Office', 'Mon-Fri 9-5', 'University of Baguio Library', '00000000-0000-0000-0000-00000000000b', 'active'),
+    ('office-3', 'Dorm Office', 'Mon-Fri 9-5', 'University of Baguio Dormitories', '00000000-0000-0000-0000-00000000000c', 'inactive');
 insert into public.items (id, ref_code, title, category, status, image_url, holding_office_id, date_received, created_at, is_cash, embedding, text_embedding, search_text) values
     ('11111111-1111-1111-1111-111111111101', 'REF-GENERAL', 'Blue umbrella', 'General', 'held', 'umbrella.jpg', 'office-1', current_date - 1, now(), false, pg_temp.vec(1, 0), pg_temp.vec384(1, 0), lower('Blue umbrella General')),
     ('11111111-1111-1111-1111-111111111102', 'REF-CASH-CATEGORY', 'Brown envelope', 'Cash', 'held', 'cash-cat.jpg', 'office-1', current_date - 2, now(), false, pg_temp.vec(0.9, 0.43589), pg_temp.vec384(0.9, 0.43589), lower('Brown envelope Cash five thousand pesos inside')),
@@ -86,8 +123,10 @@ create temp table results as
     select 'match_items' rpc, id, title, category, image_url from public.match_items(pg_temp.vec(1, 0), 0.55, 50, null, null, null, 'cash documents')
     union all select 'match_items_hybrid', id, title, category, image_url from public.match_items_hybrid(pg_temp.vec(1, 0), 0.55, 50, null, null, null, 'cash documents')
     union all select 'match_items_two_tower', id, title, category, image_url from public.match_items_two_tower(pg_temp.vec384(1, 0), null, 0.0, 50, null, null, null, 'cash documents')
-    union all select 'list_public_items', id, title, category, image_url from public.list_public_items(50, 0, null, null, null)
-    union all select 'get_item_public', g.id, g.title, g.category, g.image_url from public.items i cross join lateral public.get_item_public(i.id) g;
+    union all select 'list_public_items', id, title, category, image_url from public.list_public_items(50, 0, null, null, null);
+    -- Issue #256: the get_item_public leg of this block moved below the
+    -- migration load, where it runs as the anonymous caller and no longer
+    -- expects the two cash rows.
 
 create temp table expected (id uuid primary key, title text, category text, image_url text);
 insert into expected values
@@ -105,7 +144,7 @@ declare
 begin
     select count(*) into n
     from (values ('match_items'), ('match_items_hybrid'), ('match_items_two_tower'),
-                 ('list_public_items'), ('get_item_public')) r(rpc)
+                 ('list_public_items')) r(rpc)
     cross join expected e
     left join results x on x.rpc = r.rpc and x.id = e.id
     where x.id is null or x.title is distinct from e.title
@@ -114,7 +153,7 @@ begin
 
     select count(*) into n
     from (values ('match_items'), ('match_items_hybrid'), ('match_items_two_tower'),
-                 ('list_public_items'), ('get_item_public')) r(rpc)
+                 ('list_public_items')) r(rpc)
     left join (select rpc, count(*) total from results group by rpc) c on c.rpc = r.rpc
     where c.total is distinct from 6;
     if n > 0 then raise exception '% RPCs returned the wrong row count', n; end if;
@@ -297,14 +336,54 @@ begin
 end $$;
 
 -- Issue #237: found cash is left out of every public listing, so no result,
--- page or count reveals whether any cash is held. Documents stay masked, and
--- get_item_public still returns cash for the staff item page.
+-- page or count reveals whether any cash is held. Documents stay masked; the
+-- item-page cash rule itself is corrected by the #256 migration loaded next.
+-- [AC-1..AC-6 | SPEC-256 | FR-011 | UR-004 | BR-002]
 create or replace function public.cosine_similarity_or_null(p_left vector, p_right vector)
 returns float language sql immutable set search_path = public, pg_temp as $$
     select case when vector_norm(p_left) > 0 and vector_norm(p_right) > 0 then 1 - (p_left <=> p_right) end
 $$;
 
 \ir ../migrations/20261210150000_issue237_hide_cash_from_public_search.sql
+-- Issue #256: get_item_public returns a held cash row only to the holding
+-- office's active staff and the central admin; every other caller gets the
+-- same empty result a released item produces, with no error.
+\ir ../migrations/20261211090000_issue256_hide_cash_detail_from_non_staff.sql
+
+-- The get_item_public leg of the earlier results block, run as the anonymous
+-- caller now that #256 is applied: the four held non-cash rows are unchanged
+-- and both cash rows are gone. The cash rows and their masked projection are
+-- still in `expected`, so excluding them here is what fails on the old
+-- function that returned cash to everyone.
+select pg_temp.as_user(null, null);
+create temp table results_get_anon as
+    select g.id, g.title, g.category, g.image_url
+    from public.items i
+    cross join lateral public.get_item_public(i.id) g
+    where i.id in (
+        '11111111-1111-1111-1111-111111111101'::uuid, '11111111-1111-1111-1111-111111111102'::uuid,
+        '11111111-1111-1111-1111-111111111103'::uuid, '11111111-1111-1111-1111-111111111104'::uuid,
+        '11111111-1111-1111-1111-111111111105'::uuid, '11111111-1111-1111-1111-111111111110'::uuid);
+
+do $$
+declare
+    n int;
+begin
+    select count(*) into n
+    from expected e
+    left join results_get_anon x on x.id = e.id
+    where e.id not in ('11111111-1111-1111-1111-111111111102'::uuid, '11111111-1111-1111-1111-111111111103'::uuid)
+      and (x.id is null or x.title is distinct from e.title
+           or x.category is distinct from e.category or x.image_url is distinct from e.image_url);
+    if n > 0 then raise exception '#256 anon: % missing or wrongly masked expected rows', n; end if;
+
+    select count(*) into n from results_get_anon
+    where id in ('11111111-1111-1111-1111-111111111102'::uuid, '11111111-1111-1111-1111-111111111103'::uuid);
+    if n > 0 then raise exception '#256 anon: % cash rows returned to the anonymous caller', n; end if;
+
+    select count(*) into n from results_get_anon;
+    if n is distinct from 4 then raise exception '#256 anon: expected 4 rows, got %', n; end if;
+end $$;
 
 create temp table listings_237 as
     select 'match_items' rpc, q.text, m.id, m.title from (values ('cash'), ('cash documents'), ('umbrella')) q(text)
@@ -341,10 +420,125 @@ begin
       and i.id not in (select id from listings_237 where rpc = 'list_public_items');
     if n > 0 then raise exception '#237: % held non-cash rows missing from browse', n; end if;
 
-    -- The item page (also used by staff) still opens cash, still masked.
+    -- Issue #256: the item page opens cash only for the holding office's
+    -- active staff and the central admin, still masked. Every other caller
+    -- gets zero rows without an error, exactly like a released item, and
+    -- non-cash rows are unchanged for every caller class.
+    perform pg_temp.as_user(null, null);
+    select count(*) into n from public.get_item_public('11111111-1111-1111-1111-111111111103') g;
+    if n <> 0 then raise exception '#256: anonymous caller got % cash rows from get_item_public', n; end if;
+
+    perform pg_temp.as_user('00000000-0000-0000-0000-00000000000a', null);
     select count(*) into n from public.get_item_public('11111111-1111-1111-1111-111111111103') g
     where g.title = 'Cash' and g.category = 'Cash' and g.image_url is null;
-    if n <> 1 then raise exception '#237: get_item_public no longer returns masked cash'; end if;
+    if n <> 1 then raise exception '#256: holding-office staff did not get one masked cash row (got %)', n; end if;
+
+    perform pg_temp.as_user('00000000-0000-0000-0000-00000000000b', null);
+    select count(*) into n from public.get_item_public('11111111-1111-1111-1111-111111111103') g;
+    if n <> 0 then raise exception '#256: staff of another office got % cash rows', n; end if;
+
+    perform pg_temp.as_user('00000000-0000-0000-0000-00000000000c', null);
+    select count(*) into n from public.get_item_public('11111111-1111-1111-1111-111111111103') g;
+    if n <> 0 then raise exception '#256: inactive holding-office staff got % cash rows', n; end if;
+
+    perform pg_temp.as_user(null, 'central_admin');
+    select count(*) into n from public.get_item_public('11111111-1111-1111-1111-111111111103') g
+    where g.title = 'Cash' and g.category = 'Cash' and g.image_url is null;
+    if n <> 1 then raise exception '#256: central admin did not get one masked cash row (got %)', n; end if;
+
+    select count(*) into n from public.get_item_public('11111111-1111-1111-1111-111111111101') g
+    where g.title = 'Blue umbrella' and g.category = 'General' and g.image_url = 'umbrella.jpg';
+    if n <> 1 then raise exception '#256: non-cash row changed for an authorized caller'; end if;
+end $$;
+
+-- Issue #213: the split document categories are masked under the generic
+-- 'Documents / IDs' label on every public surface — title, category and photo
+-- never reveal whether the document is government or campus. Legacy rows keep
+-- masking and become generic too. The harness above already carries the
+-- auth stand-ins and the received_by_name/auth_user_id columns the latest
+-- get_item_public reads, so the #256 cash gate stays in force when the
+-- #213 migration is applied next.
+
+insert into public.items (id, ref_code, title, category, status, image_url, holding_office_id, date_received, created_at, is_cash, embedding, text_embedding, search_text) values
+    ('11111111-1111-1111-1111-111111111117', 'REF-GOV-ID', 'Ramon Reyes passport', 'Government IDs & Documents', 'held', 'gov-id.jpg', 'office-1', current_date - 1, now(), false, pg_temp.vec(1, 0), pg_temp.vec384(1, 0), lower('Ramon Reyes passport Government IDs & Documents')),
+    ('11111111-1111-1111-1111-111111111118', 'REF-CAMPUS-ID', 'Maria Clara UB ID', 'Campus IDs & Documents', 'held', 'campus-id.jpg', 'office-1', current_date - 1, now(), false, pg_temp.vec(1, 0), pg_temp.vec384(1, 0), lower('Maria Clara UB ID Campus IDs & Documents')),
+    ('11111111-1111-1111-1111-111111111119', 'REF-FOOD-213', 'Iced tea bottle', 'Food & Perishables', 'held', 'tea.jpg', 'office-1', current_date, now(), false, pg_temp.vec(1, 0), pg_temp.vec384(1, 0), lower('Iced tea bottle Food & Perishables'));
+
+\ir ../migrations/20261211120000_issue213_category_taxonomy.sql
+
+do $$
+declare
+    n int;
+begin
+    -- Browse and detail: both new ID categories, and the legacy Document/ID
+    -- row, surface only as the generic masked label with no photo.
+    select count(*) into n
+    from (values ('11111111-1111-1111-1111-111111111117'::uuid),
+                 ('11111111-1111-1111-1111-111111111118'::uuid),
+                 ('11111111-1111-1111-1111-111111111105'::uuid)) e(id)
+    cross join (values ('browse'), ('detail')) s(src)
+    left join public.list_public_items(50, 0, null, null, null) p
+      on s.src = 'browse' and p.id = e.id
+    left join public.get_item_public(e.id) g
+      on s.src = 'detail'
+    where coalesce(p.title, g.title) is distinct from 'Documents / IDs'
+       or coalesce(p.category, g.category) is distinct from 'Documents / IDs'
+       or coalesce(p.image_url, g.image_url) is not null;
+    if n > 0 then raise exception '#213: % browse/detail rows not generically masked', n; end if;
+
+    -- Search: a public 'documents' query finds both new categories behind the
+    -- generic label, while subtype or hidden-title words score nothing.
+    select count(*) into n
+    from (values ('match_items'), ('match_items_hybrid'), ('match_items_two_tower')) r(rpc)
+    cross join (values ('11111111-1111-1111-1111-111111111117'::uuid),
+                         ('11111111-1111-1111-1111-111111111118'::uuid)) e(id)
+    left join (
+        select 'match_items' rpc, m.id, m.title, m.category, m.image_url
+        from public.match_items(pg_temp.vec(1, 0), 0.55, 50, null, null, null, 'documents') m
+        union all
+        select 'match_items_hybrid', h.id, h.title, h.category, h.image_url
+        from public.match_items_hybrid(pg_temp.vec(1, 0), 0.55, 50, null, null, null, 'documents') h
+        union all
+        select 'match_items_two_tower', t.id, t.title, t.category, t.image_url
+        from public.match_items_two_tower(pg_temp.vec384(1, 0), null, 0.0, 50, null, null, null, 'documents') t
+    ) x on x.rpc = r.rpc and x.id = e.id
+    where x.id is null or x.title is distinct from 'Documents / IDs'
+       or x.category is distinct from 'Documents / IDs' or x.image_url is not null;
+    if n > 0 then raise exception '#213: % search rows not generically masked', n; end if;
+
+    select count(*) into n
+    from (values ('match_items'), ('match_items_hybrid'), ('match_items_two_tower')) r(rpc)
+    cross join (values ('11111111-1111-1111-1111-111111111117'::uuid),
+                         ('11111111-1111-1111-1111-111111111118'::uuid)) e(id)
+    left join (
+        select 'match_items' rpc, m.id
+        from public.match_items(pg_temp.vec(1, 0), 0.55, 50, null, null, null, 'government campus passport ramon') m
+        union all
+        select 'match_items_hybrid', h.id
+        from public.match_items_hybrid(pg_temp.vec(1, 0), 0.55, 50, null, null, null, 'government campus passport ramon') h
+        union all
+        select 'match_items_two_tower', t.id
+        from public.match_items_two_tower(pg_temp.vec384(1, 0), null, 0.0, 50, null, null, null, 'government campus passport ramon') t
+    ) x on x.rpc = r.rpc and x.id = e.id
+    where x.id is not null;
+    if n > 0 then raise exception '#213: % subtype/hidden queries surfaced a masked row', n; end if;
+
+    -- Food & Perishables is not masked: the new label and photo stay public.
+    select count(*) into n from public.list_public_items(50, 0, null, null, null) p
+    where p.id = '11111111-1111-1111-1111-111111111119'
+      and p.category = 'Food & Perishables' and p.image_url = 'tea.jpg';
+    if n <> 1 then raise exception '#213: Food & Perishables was masked or renamed'; end if;
+
+    -- Cash stays out of browse entirely after the masking change.
+    select count(*) into n from public.list_public_items(50, 0, null, null, null) p
+    where p.category = 'Cash' or p.title = 'Cash';
+    if n > 0 then raise exception '#213: % cash rows leaked into browse', n; end if;
+
+    -- The #256 cash gate on get_item_public survives the #213 migration:
+    -- carried-forward bodies must not reopen the cash detail page.
+    perform pg_temp.as_user(null, null);
+    select count(*) into n from public.get_item_public('11111111-1111-1111-1111-111111111103') g;
+    if n <> 0 then raise exception '#213: #256 cash gate on get_item_public was reverted'; end if;
 end $$;
 
 -- Issue #213: the split document categories are masked under the generic

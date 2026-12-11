@@ -19,10 +19,11 @@
 -- legacy strings intact for display instead.
 --
 -- The search and browse bodies below are the latest definitions (#237 for
--- match_items* and list_public_items, US-43 for get_item_public, #197 for
--- submit_staff_custody) carried forward verbatim except for the widened
--- document set and the generic public category. Signatures, return types,
--- SECURITY DEFINER, pinned search_path and grants are unchanged.
+-- match_items* and list_public_items, US-43 and the #256 cash gate for
+-- get_item_public, #197 for submit_staff_custody) carried forward verbatim
+-- except for the widened document set and the generic public category.
+-- Signatures, return types, SECURITY DEFINER, pinned search_path and grants
+-- are unchanged.
 --
 -- submit_staff_custody below is the latest definition (the #197 terms
 -- version, p_terms_version included) carried forward with the 'Other'
@@ -663,7 +664,19 @@ as $$
     from public.items
     join public.offices on items.holding_office_id = offices.id
     where items.id = item_id_input
-      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed');
+      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+      -- [FR-011] A cash row is returned only to the central admin or to active
+      -- staff of the holding office; every other caller gets zero rows, the
+      -- same as a released item.
+      and (
+          not (items.is_cash or items.category = 'Cash')
+          or coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') = 'central_admin'
+          or exists (
+              select 1 from public.offices o
+              where o.id = items.holding_office_id
+                and o.auth_user_id = auth.uid() and o.status = 'active'
+          )
+      );
 $$;
 
 revoke all on function public.get_item_public(uuid) from public;
