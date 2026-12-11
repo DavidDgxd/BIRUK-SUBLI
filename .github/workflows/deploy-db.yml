@@ -9,7 +9,9 @@ name: Deploy database
 # first or run this workflow manually before the web deploy.
 on:
   push:
-    branches: [main]
+    # TEMP: the PR branch is listed so the dry run can be exercised before
+    # merge. Remove it once this workflow is on main.
+    branches: [main, chore/deploy-db-migrations]
     paths:
       - 'supabase/migrations/**'
       - 'supabase/config.toml'
@@ -81,7 +83,8 @@ jobs:
         run: |
           set -euo pipefail
           dry_run=""
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          # Never apply from a non-main ref, even if someone dispatches it.
+          if [ "${{ inputs.dry_run }}" = "true" ] || [ "${{ github.ref_name }}" != "main" ]; then
             dry_run="--dry-run"
           fi
           # --include-all applies a file whose timestamp sorts before the last
