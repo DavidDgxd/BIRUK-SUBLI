@@ -262,6 +262,22 @@ jobs:
           done
           exit "$fail"
 
+      # `supabase db push` matches applied migrations on the version prefix
+      # only. Two files sharing a prefix make the later one look applied, so it
+      # is skipped without an error. #256 hit this against the live history,
+      # where 20261210170000 was already recorded as staff_terms_acceptance.
+      - name: Migration version prefixes are unique
+        run: |
+          set -euo pipefail
+          dupes=$(printf '%s\n' supabase/migrations/*.sql \
+            | xargs -n1 basename \
+            | cut -d_ -f1 \
+            | sort | uniq -d)
+          if [ -n "$dupes" ]; then
+            echo "::error::Duplicate migration version prefix(es): $dupes"
+            exit 1
+          fi
+
       # Structural checks for the US-33 lost-report closure guarantees. These
       # assert on the privileges and predicates in the SQL that ships; the
       # pgvector/pgvector:pg16 service also runs the real-Postgres suites on
