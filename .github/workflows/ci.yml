@@ -354,6 +354,21 @@ jobs:
       - name: Lost-report closure guarantees
         run: python3 -m unittest discover -s supabase/tests -p 'test_*.py' -v
 
+      # The schema file is the one-pass recreation path for a fresh local
+      # database, while the suites below apply individual migrations. Loading it
+      # once on an empty database catches definition-order errors that a second
+      # run would mask, such as a SQL function body calling a later function.
+      - name: Load schema.sql on a fresh database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          createdb -h localhost -p 5433 -U postgres schema_load
+          psql -h localhost -p 5433 -U postgres -d schema_load -v ON_ERROR_STOP=1 \
+            -f supabase/tests/schema_load_standins.sql
+          psql -h localhost -p 5433 -U postgres -d schema_load -v ON_ERROR_STOP=1 \
+            -f ai-service/supabase/schema.sql
+
       - name: Database masking tests
         env:
           PGPASSWORD: postgres

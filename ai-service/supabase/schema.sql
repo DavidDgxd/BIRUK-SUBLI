@@ -947,6 +947,41 @@ create trigger found_reports_reject_zero_norm_embeddings
 drop function if exists public.match_items(vector, double precision, integer, text, date);
 drop function if exists public.match_items(vector, double precision, integer, text, date, date);
 
+-- ============================================================================
+-- 6.0. SEARCH QUERY TOKENIZER
+--
+-- Defined here, before match_items, because a SQL function body is checked
+-- when the function is created. match_items calls search_tokens, so leaving the
+-- tokenizer in section 6a made the first load of a fresh database fail.
+-- ============================================================================
+-- Splits a query into content tokens. Function words are dropped so a token
+-- that does appear in a title is not diluted by "the", "with", "na" or "mga".
+drop function if exists public.search_tokens(text);
+
+create or replace function public.search_tokens (q text)
+returns text[]
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+    select coalesce(array_agg(distinct token), '{}'::text[])
+    from unnest(
+        regexp_split_to_array(lower(coalesce(q, '')), '[^[:alnum:]]+')
+    ) as token
+    where
+        length(token) >= 3
+        and token not in (
+            'the', 'and', 'for', 'with', 'my', 'our', 'your', 'from',
+            'this', 'that', 'was', 'has', 'have', 'ang', 'mga', 'na',
+            'ng', 'sa', 'si', 'ni', 'ko', 'mo', 'ka', 'ako', 'ikaw',
+            'siya', 'ito', 'iyan', 'yung', 'may', 'meron', 'wala',
+            'at', 'para', 'dahil'
+        );
+$$;
+
+revoke all on function public.search_tokens(text)
+    from public, anon, authenticated, service_role;
+
 -- Shared masking helpers so every public RPC uses one definition of the rule.
 -- mask_public_kind is the single predicate for which rows are masked: 'cash',
 -- 'documents', or null for an unmasked row. The other helpers build on it so
@@ -1131,34 +1166,6 @@ grant execute on function public.match_items(vector, double precision, integer, 
 -- overloads that share the same named arguments, so the original match_items
 -- stays untouched for older clients.
 -- ============================================================================
--- Splits a query into content tokens. Function words are dropped so a token
--- that does appear in a title is not diluted by "the", "with", "na" or "mga".
-drop function if exists public.search_tokens(text);
-
-create or replace function public.search_tokens (q text)
-returns text[]
-language sql
-immutable
-set search_path = public, pg_temp
-as $$
-    select coalesce(array_agg(distinct token), '{}'::text[])
-    from unnest(
-        regexp_split_to_array(lower(coalesce(q, '')), '[^[:alnum:]]+')
-    ) as token
-    where
-        length(token) >= 3
-        and token not in (
-            'the', 'and', 'for', 'with', 'my', 'our', 'your', 'from',
-            'this', 'that', 'was', 'has', 'have', 'ang', 'mga', 'na',
-            'ng', 'sa', 'si', 'ni', 'ko', 'mo', 'ka', 'ako', 'ikaw',
-            'siya', 'ito', 'iyan', 'yung', 'may', 'meron', 'wala',
-            'at', 'para', 'dahil'
-        );
-$$;
-
-revoke all on function public.search_tokens(text)
-    from public, anon, authenticated, service_role;
-
 drop function if exists public.match_items_hybrid(
     vector, double precision, integer, text, date, date, text
 );
