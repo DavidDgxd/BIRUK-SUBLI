@@ -11,7 +11,7 @@ const item = (id, title) => ({
   id,
   ref_code: `BS-${id.slice(0, 4)}`,
   title,
-  category: 'General',
+  category: 'Bags & Luggage',
   status: 'held',
   image_url: null,
   holding_office_id: 'UB_SECURITY',

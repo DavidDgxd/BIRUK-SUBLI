@@ -46,7 +46,7 @@ const buildFor = (item, caption) => {
 
 /* Editable public announcement on the item receipt (US-24). Private notes,
  * cash amounts and finder/claimant fields are never passed to the generator.
- * Cash and Documents / IDs photos are never previewed, copied or captioned,
+ * Cash and ID/document photos are never previewed, copied or captioned,
  * matching public browse and search (#106). */
 const CAPTION_OUTCOMES = new Set([
   'accepted',

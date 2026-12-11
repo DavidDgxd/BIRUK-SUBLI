@@ -108,7 +108,7 @@ async function mockBackends(page, role) {
       });
       return json(route, [
         held('11111111-1111-1111-1111-111111111111', 'Blue umbrella', 'Umbrella', null, '2026-11-01'),
-        held('22222222-2222-2222-2222-222222222222', 'Juan Dela Cruz ID', 'Documents / IDs', 'id.jpg', '2026-11-02'),
+        held('22222222-2222-2222-2222-222222222222', 'Juan Dela Cruz ID', 'Government IDs & Documents', 'id.jpg', '2026-11-02'),
       ]);
     }
     // US-16: the receipt panel asks for reverse matches right after a custody

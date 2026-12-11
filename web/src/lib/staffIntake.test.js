@@ -68,7 +68,7 @@ const baseIntake = {
   officeId: 'UB_SECURITY',
   title: 'Black umbrella',
   description: 'Wooden handle, small tear near the canopy',
-  category: 'General',
+  category: 'Umbrellas & Rain Gear',
   storageLocation: 'Locker 2, Bin B',
   dateReceived: '2026-10-01',
   cashAmount: '',
@@ -81,7 +81,7 @@ const CUSTODY = {
   officeId: 'UB_SECURITY',
   title: 'Brown wallet',
   description: 'Brown leather bifold with a torn lining.',
-  category: 'Bags & Wallets',
+  category: 'Wallets & Purses',
   storageLocation: 'Locker 2, Bin B',
   dateReceived: '2026-10-30',
   cashAmount: '',
@@ -436,7 +436,7 @@ describe('US-27 cash finder details', () => {
     ).toEqual({});
     expect(
       validateCashFinderDetails({
-        category: 'General',
+        category: 'Wallets & Purses',
         finderName: '',
         finderContact: '',
       }),

@@ -142,7 +142,7 @@ test('intake records who received the item and blocks without a name (US-43)', a
 
   await openRoute(page, '/staff/intake');
   await page.getByLabel('Item Name').fill('Brown envelope');
-  await page.getByLabel('Category').selectOption('General');
+  await page.getByLabel('Category').selectOption('Bags & Luggage');
   await page.getByLabel('Storage location').fill('Locker 1, Bin A');
   await page
     .getByLabel('Private verification notes')

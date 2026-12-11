@@ -85,7 +85,9 @@ export function maskSearchItem(item) {
   return {
     ...item,
     title: cash ? 'Cash' : DOCUMENT_TITLE,
-    category: cash ? 'Cash' : item.category,
+    // Never the raw category (#213): both ID categories and legacy spellings
+    // surface under the one generic public label.
+    category: cash ? 'Cash' : DOCUMENT_TITLE,
     image_url: null,
   };
 }

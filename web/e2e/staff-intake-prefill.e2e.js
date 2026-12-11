@@ -111,7 +111,7 @@ test.describe('staff intake prefill (US-10)', () => {
       REPORT.image_url,
     );
 
-    await page.getByLabel('Category').selectOption('General');
+    await page.getByLabel('Category').selectOption('Bags & Luggage');
     await page.getByLabel('Storage location').fill('Locker 2, Bin B');
     await page.getByLabel('Received by').fill('Rosa Reyes');
     await acceptIntakeTerms(page);
@@ -200,7 +200,7 @@ test.describe('staff intake prefill (US-10)', () => {
 
     // Non-cash: the finder contact field is not shown, so the legacy bad
     // contact must not block (or be sent with) this intake.
-    await page.getByLabel('Category').selectOption('General');
+    await page.getByLabel('Category').selectOption('Bags & Luggage');
     await page.getByLabel('Storage location').fill('Locker 2, Bin B');
     await page.getByLabel('Received by').fill('Rosa Reyes');
     await acceptIntakeTerms(page);
@@ -210,7 +210,7 @@ test.describe('staff intake prefill (US-10)', () => {
     expect(submissions).toHaveLength(1);
     expect(submissions[0]).toMatchObject({
       p_found_report_id: REPORT.id,
-      p_category: 'General',
+      p_category: 'Bags & Luggage',
       p_finder_contact: null,
     });
   });
@@ -235,7 +235,7 @@ test.describe('staff intake prefill (US-10)', () => {
 
     await openRoute(page, '/staff/intake');
 
-    await page.getByLabel('Category').selectOption('Electronics');
+    await page.getByLabel('Category').selectOption('Electronics & Gadgets');
     await page.getByLabel('Storage location').fill('Locker 9');
     await page.getByLabel('Received by').fill('Rosa Reyes');
     await page.getByLabel('Date received').fill('2026-09-29');
@@ -243,7 +243,7 @@ test.describe('staff intake prefill (US-10)', () => {
     await page.getByRole('button', { name: /FR-0101/ }).click();
 
     await expect(page.getByLabel('Item Name')).toHaveValue(REPORT.short_note);
-    await expect(page.getByLabel('Category')).toHaveValue('Electronics');
+    await expect(page.getByLabel('Category')).toHaveValue('Electronics & Gadgets');
     await expect(page.getByLabel('Storage location')).toHaveValue('Locker 9');
     await expect(page.getByLabel('Date received')).toHaveValue('2026-09-29');
 

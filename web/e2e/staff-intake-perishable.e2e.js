@@ -7,7 +7,7 @@ const PNG_1PX = Buffer.from(
 
 test.use({ signedInAs: 'office' });
 
-test('perishable food shows handling rules before submit and is posted by category', async ({
+test('food & perishables shows handling rules before submit and is posted by category', async ({
   page,
 }) => {
   const submits = [];
@@ -27,11 +27,11 @@ test('perishable food shows handling rules before submit and is posted by catego
   );
 
   await openRoute(page, '/staff/intake');
-  await page.getByLabel('Category').selectOption('Perishable / Food');
+  await page.getByLabel('Category').selectOption('Food & Perishables');
 
   const notice = page.locator('.handling-notice');
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText('Perishable / Food handling');
+  await expect(notice).toContainText('Food & Perishables handling');
   await expect(notice).toContainText('designated food shelf or fridge');
   await expect(notice).toContainText('until the counter closes today');
   await expect(notice).toContainText('photo is still required');
@@ -57,11 +57,11 @@ test('perishable food shows handling rules before submit and is posted by catego
   ).toBeVisible();
   expect(submits).toHaveLength(1);
   expect(submits[0]).toMatchObject({
-    p_category: 'Perishable / Food',
+    p_category: 'Food & Perishables',
     p_date_received: '2026-12-04',
   });
 
   const english = await page.getByLabel('English announcement').inputValue();
-  expect(english).toContain('Category: Perishable / Food');
+  expect(english).toContain('Category: Food & Perishables');
   expect(english).toContain('held only until the counter closes today');
 });

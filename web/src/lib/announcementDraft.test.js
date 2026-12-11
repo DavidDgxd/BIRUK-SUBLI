@@ -10,7 +10,7 @@ import {
 
 const ITEM = {
   title: 'Brown leather wallet',
-  category: 'Bags & Wallets',
+  category: 'Wallets & Purses',
   aiCaption: 'A brown leather wallet sitting on a wooden table.',
   officeName: 'University of Baguio Security Office',
   refCode: 'BS-0115',
@@ -30,7 +30,7 @@ describe('buildAnnouncementDraft', () => {
       'Found item at University of Baguio Security Office: Brown leather wallet',
     );
     expect(draft).toContain(ITEM.aiCaption);
-    expect(draft).toContain('Category: Bags & Wallets');
+    expect(draft).toContain('Category: Wallets & Purses');
     expect(draft).not.toMatch(/BS-0115|991287|bus card|5000|Juan|0917/);
     expect(draft.length).toBeLessThanOrEqual(MAX_ANNOUNCEMENT_LENGTH);
   });
@@ -210,7 +210,7 @@ describe('US-26 copy text and photo', () => {
   });
 });
 
-describe('Cash and Documents / IDs announcements (#106)', () => {
+describe('Cash and ID/document announcements (#106, #213)', () => {
   const DOC_ITEM = {
     ...ITEM,
     title: 'Juan Dela Cruz UB ID',
@@ -218,15 +218,24 @@ describe('Cash and Documents / IDs announcements (#106)', () => {
     aiCaptionTl: 'Isang UB ID card ni Juan Dela Cruz.',
   };
 
-  it.each(['Documents / IDs', 'Document/ID', ' documents / ids '])(
+  it.each([
+    'Documents / IDs',
+    'Document/ID',
+    ' documents / ids ',
+    'Government IDs & Documents',
+    'Campus IDs & Documents',
+  ])(
     'masks the title and drops the photo caption for %s',
     (category) => {
       const drafts = buildAnnouncementDrafts({ ...DOC_ITEM, category });
       for (const text of [drafts.en, drafts.tl]) {
         expect(text).not.toMatch(/juan|dela cruz/i);
         expect(text).not.toMatch(/see the photo|tingnan ang larawan/i);
-        // The category line names it once; the heading doesn't repeat it.
+        // The generic category line names it once; the heading doesn't repeat
+        // it, and the gov/campus subtype never appears (#213).
         expect(text.match(/documents \/ ids|document\/id/gi)).toHaveLength(1);
+        expect(text).not.toMatch(/government|campus/i);
+        expect(text).toMatch(/(Category|Kategorya): Documents \/ IDs/);
       }
       expect(drafts.en).toContain('Found a document or ID at University of Baguio Security Office');
       expect(drafts.en).toContain('A document or ID has been handed in.');
@@ -236,7 +245,7 @@ describe('Cash and Documents / IDs announcements (#106)', () => {
   );
 
   it.each([
-    ['the cash flag', { category: 'General', isCash: true }],
+    ['the cash flag', { category: 'Bags & Luggage', isCash: true }],
     ['the Cash category', { category: ' cash ', isCash: false }],
   ])('posts cash by %s without a photo caption', (_, extra) => {
     const drafts = buildAnnouncementDrafts({
@@ -263,7 +272,7 @@ describe('Cash and Documents / IDs announcements (#106)', () => {
       },
     }));
 
-    for (const [category, isCash] of [['Documents / IDs'], ['Document/ID'], ['Cash', true], ['Cash'], ['General', true]]) {
+    for (const [category, isCash] of [['Documents / IDs'], ['Document/ID'], ['Government IDs & Documents'], ['Campus IDs & Documents'], ['Cash', true], ['Cash'], ['Bags & Luggage', true]]) {
       const html = render(category, isCash);
       expect(html).not.toContain('<img');
       expect(html).not.toContain('id.jpg');
@@ -271,7 +280,7 @@ describe('Cash and Documents / IDs announcements (#106)', () => {
       expect(html).not.toMatch(/juan|dela cruz/i);
       expect(html).toContain('posted without a photo');
     }
-    const general = render('Bags & Wallets');
+    const general = render('Wallets & Purses');
     expect(general).toContain('<img');
     expect(general).toContain('Copy photo');
   });
@@ -359,27 +368,30 @@ describe('Cash and Documents / IDs announcements (#106)', () => {
   });
 });
 
-describe('Perishable / Food announcements (#198)', () => {
+describe('Food & Perishables announcements (#198, #213)', () => {
   it('adds the short holding notice and keeps the photo caption', () => {
     const drafts = buildAnnouncementDrafts({
       ...ITEM,
       title: 'Chicken sandwich',
-      category: 'Perishable / Food',
+      category: 'Food & Perishables',
       aiCaption: 'A chicken sandwich in a paper bag.',
       aiCaptionTl: 'Isang chicken sandwich sa paper bag.',
     });
-    expect(drafts.en).toContain('Category: Perishable / Food');
+    expect(drafts.en).toContain('Category: Food & Perishables');
     expect(drafts.en).toContain(
       'held only until the counter closes today',
     );
     expect(drafts.en).toContain('chicken sandwich in a paper bag');
-    expect(drafts.tl).toContain('Kategorya: Perishable / Food');
+    expect(drafts.tl).toContain('Kategorya: Food & Perishables');
     expect(drafts.tl).toContain('Mabilis masirang bagay');
   });
 
-  it('prints the canonical category for a legacy food spelling', () => {
-    expect(
-      buildAnnouncementDraft({ ...ITEM, category: ' food ' }),
-    ).toContain('Category: Perishable / Food');
-  });
+  it.each([' food ', 'Perishable / Food'])(
+    'prints the canonical category for a legacy food spelling (%s)',
+    (category) => {
+      expect(
+        buildAnnouncementDraft({ ...ITEM, category }),
+      ).toContain('Category: Food & Perishables');
+    },
+  );
 });

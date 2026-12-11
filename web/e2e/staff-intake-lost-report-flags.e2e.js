@@ -76,7 +76,7 @@ async function completeIntake(page) {
     buffer: PNG_1PX,
   });
   await page.getByLabel('Item Name').fill('Black folding umbrella');
-  await page.getByLabel('Category').selectOption('General');
+  await page.getByLabel('Category').selectOption('Umbrellas & Rain Gear');
   await page.getByLabel('Storage location').fill('Locker 3, Bin A');
   await page.getByLabel('Received by').fill('Rosa Reyes');
   // #212: the caption fills Item Name only, so the notes are typed.
