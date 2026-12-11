@@ -57,7 +57,8 @@ create table public.offices (
 );
 create table public.items (
     id uuid primary key, ref_code text, title text, category text, status text, image_url text,
-    holding_office_id text references public.offices(id), date_received date, created_at timestamptz,
+    holding_office_id text references public.offices(id), date_received date,
+    received_by_name text, created_at timestamptz,
     is_cash boolean not null default false, embedding vector(512), text_embedding vector(384),
     image_embedding vector(512), search_text text
 );
