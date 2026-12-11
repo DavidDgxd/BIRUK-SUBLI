@@ -39,6 +39,21 @@ def body(sql, name):
     return sql[opening : sql.index("$$", opening)].strip()
 
 
+def last_definition_start(sql, name):
+    return sql.rindex(f"create or replace function public.{name}")
+
+
+def last_header(sql, name):
+    start = last_definition_start(sql, name)
+    return sql[start : sql.index("as $$", start)]
+
+
+def last_body(sql, name):
+    start = last_definition_start(sql, name)
+    opening = sql.index("$$", start) + 2
+    return sql[opening : sql.index("$$", opening)].strip()
+
+
 MIGRATION = read(MIGRATIONS / MIGRATION_FILE)
 SCHEMA = read(SCHEMA_SQL)
 SHIPPED = (MIGRATION, SCHEMA)
@@ -178,28 +193,19 @@ class IntakeRpc(unittest.TestCase):
             )
 
 
-def latest_intake_migration():
-    """The last migration that redefines the intake RPC.
-
-    Later stories (e.g. US-46) replace submit_staff_custody after this one, so
-    the schema must mirror the newest definition, not this migration's copy.
-    """
-    files = sorted(
-        path
-        for path in MIGRATIONS.glob("*.sql")
-        if f"create or replace function public.{INTAKE}" in read(path)
-    )
-    return files[-1].name, read(files[-1])
-
-
 class SchemaMirror(unittest.TestCase):
-    def test_the_intake_rpc_matches_the_latest_migration(self):
-        latest_name, latest = latest_intake_migration()
-        for part in (header, body):
+    def test_the_intake_rpc_matches_the_migration(self):
+        # A later migration may supersede the intake RPC (e.g. #213 changes
+        # its category default); the schema must match the latest shipped
+        # definition, not necessarily this migration's original body.
+        shipped = "\n".join(
+            read(path) for path in sorted(MIGRATIONS.glob("*.sql"))
+        )
+        for part in (last_header, last_body):
             self.assertEqual(
-                part(latest, INTAKE),
+                part(shipped, INTAKE),
                 part(SCHEMA, INTAKE),
-                f"{INTAKE} drifted between {latest_name} and schema.sql",
+                f"{INTAKE} drifted between the migrations and schema.sql",
             )
 
 

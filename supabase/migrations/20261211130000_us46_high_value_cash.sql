@@ -31,10 +31,12 @@ alter table public.items
 -- value. The RPC rejects null, zero and negative amounts with the same 22023
 -- code the rest of the form errors use.
 --
--- This replaces the #197 signature that also carries p_terms_version, so the
--- cash rule and the terms acknowledgement both survive the merge. Drop any
--- 16-argument copy left by an earlier revision of this migration; on a fresh
--- database #197 has already removed it and the drop is a no-op.
+-- This replaces the #197 signature that carries p_terms_version and the #213
+-- taxonomy body that defaults new rows to 'Other', so the cash rule, the terms
+-- acknowledgement and the category default all survive. It sorts after both
+-- migrations. Drop any 16-argument copy left by an earlier revision of this
+-- migration; on a fresh database #197 has already removed it and the drop is a
+-- no-op.
 -- ============================================================================
 drop function if exists public.submit_staff_custody(
     text, text, text, text, text, text, vector, date, numeric,
@@ -47,7 +49,7 @@ create or replace function public.submit_staff_custody(
     p_description      text,
     p_storage_location text,
     p_image_url        text,
-    p_category         text default 'General',
+    p_category         text default 'Other',
     p_embedding        vector(512) default null,
     p_date_received    date default (now() at time zone 'Asia/Manila')::date,
     p_cash_amount      numeric default null,
@@ -132,7 +134,7 @@ begin
         end if;
     end if;
 
-    v_category := coalesce(nullif(btrim(p_category), ''), 'General');
+    v_category := coalesce(nullif(btrim(p_category), ''), 'Other');
     if lower(v_category) = 'cash' then
         v_is_cash := true;
         v_category := 'Cash';

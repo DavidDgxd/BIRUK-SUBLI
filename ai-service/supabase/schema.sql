@@ -588,9 +588,9 @@ create table if not exists public.items (
     -- so a claimant cannot read the marks and use them to pass the desk check.
     description text not null,
     -- Free-text classification. The canonical list lives in
-    -- web/src/lib/categories.js and includes 'Perishable / Food'. There is no
+    -- web/src/lib/categories.js and includes 'Food & Perishables'. There is no
     -- CHECK constraint: legacy rows keep older spellings and unknown labels.
-    category text not null default 'General',
+    category text not null default 'Other',
     status text not null default 'held' check (
         -- 'held': in municipal custody and searchable
         -- 'released': returned to owner in person
@@ -958,7 +958,7 @@ set search_path = public
 as $$
     select case
         when coalesce(p_is_cash, false) or p_category = 'Cash' then 'cash'
-        when lower(btrim(coalesce(p_category, ''))) in ('documents / ids', 'document/id') then 'documents'
+        when lower(btrim(coalesce(p_category, ''))) in ('documents / ids', 'document/id', 'government ids & documents', 'campus ids & documents') then 'documents'
     end
 $$;
 
@@ -1007,7 +1007,7 @@ set search_path = public
 as $$
     select case public.mask_public_kind(p_category, p_is_cash)
         when 'cash' then 'cash cash'
-        when 'documents' then lower('Documents / IDs ' || p_category)
+        when 'documents' then 'documents / ids documents / ids'
         else p_search_text
     end
 $$;
@@ -1067,7 +1067,11 @@ as $$
         items.id,
         items.ref_code,
         public.mask_public_title(items.title, items.category, items.is_cash) as title,
-        case when items.is_cash or items.category = 'Cash' then 'Cash' else items.category end as category,
+        case public.mask_public_kind(items.category, items.is_cash)
+        when 'cash' then 'Cash'
+        when 'documents' then 'Documents / IDs'
+        else items.category
+    end as category,
         items.status,
         public.mask_public_image_url(items.image_url, items.category, items.is_cash) as image_url,
         items.holding_office_id,
@@ -1194,7 +1198,11 @@ as $$
         items.id,
         items.ref_code,
         public.mask_public_title(items.title, items.category, items.is_cash) as title,
-        case when items.is_cash or items.category = 'Cash' then 'Cash' else items.category end as category,
+        case public.mask_public_kind(items.category, items.is_cash)
+        when 'cash' then 'Cash'
+        when 'documents' then 'Documents / IDs'
+        else items.category
+    end as category,
         items.status,
         public.mask_public_image_url(items.image_url, items.category, items.is_cash) as image_url,
         items.holding_office_id,
@@ -1322,7 +1330,11 @@ as $$
         items.id,
         items.ref_code,
         public.mask_public_title(items.title, items.category, items.is_cash) as title,
-        case when items.is_cash or items.category = 'Cash' then 'Cash' else items.category end as category,
+        case public.mask_public_kind(items.category, items.is_cash)
+        when 'cash' then 'Cash'
+        when 'documents' then 'Documents / IDs'
+        else items.category
+    end as category,
         items.status,
         public.mask_public_image_url(items.image_url, items.category, items.is_cash) as image_url,
         items.holding_office_id,
@@ -1430,12 +1442,16 @@ as $$
     select items.id,
         case
             when items.is_cash or items.category = 'Cash' then 'Cash'
-            when lower(btrim(items.category)) in ('documents / ids', 'document/id') then 'Documents / IDs'
+            when lower(btrim(items.category)) in ('documents / ids', 'document/id', 'government ids & documents', 'campus ids & documents') then 'Documents / IDs'
             else items.title
         end as title,
-        case when items.is_cash or items.category = 'Cash' then 'Cash' else items.category end as category,
+        case public.mask_public_kind(items.category, items.is_cash)
+        when 'cash' then 'Cash'
+        when 'documents' then 'Documents / IDs'
+        else items.category
+    end as category,
         items.status,
-        case when items.is_cash or items.category = 'Cash' or lower(btrim(items.category)) in ('documents / ids', 'document/id') then null else items.image_url end as image_url,
+        case when items.is_cash or items.category = 'Cash' or lower(btrim(items.category)) in ('documents / ids', 'document/id', 'government ids & documents', 'campus ids & documents') then null else items.image_url end as image_url,
         items.date_received, items.holding_office_id, offices.name as holding_office_name
     from public.items join public.offices on items.holding_office_id = offices.id
     where items.status = 'held'
@@ -1501,12 +1517,16 @@ as $$
         items.ref_code,
         case
             when items.is_cash or items.category = 'Cash' then 'Cash'
-            when lower(btrim(items.category)) in ('documents / ids', 'document/id') then 'Documents / IDs'
+            when lower(btrim(items.category)) in ('documents / ids', 'document/id', 'government ids & documents', 'campus ids & documents') then 'Documents / IDs'
             else items.title
         end as title,
-        case when items.is_cash or items.category = 'Cash' then 'Cash' else items.category end as category,
+        case public.mask_public_kind(items.category, items.is_cash)
+        when 'cash' then 'Cash'
+        when 'documents' then 'Documents / IDs'
+        else items.category
+    end as category,
         items.status,
-        case when items.is_cash or items.category = 'Cash' or lower(btrim(items.category)) in ('documents / ids', 'document/id') then null else items.image_url end as image_url,
+        case when items.is_cash or items.category = 'Cash' or lower(btrim(items.category)) in ('documents / ids', 'document/id', 'government ids & documents', 'campus ids & documents') then null else items.image_url end as image_url,
         items.holding_office_id,
         offices.name as holding_office_name,
         offices.counter_hours,
@@ -3298,7 +3318,7 @@ create or replace function public.submit_staff_custody(
     p_description      text,
     p_storage_location text,
     p_image_url        text,
-    p_category         text default 'General',
+    p_category         text default 'Other',
     p_embedding        vector(512) default null,
     p_date_received    date default (now() at time zone 'Asia/Manila')::date,
     p_cash_amount      numeric default null,
@@ -3383,7 +3403,7 @@ begin
         end if;
     end if;
 
-    v_category := coalesce(nullif(btrim(p_category), ''), 'General');
+    v_category := coalesce(nullif(btrim(p_category), ''), 'Other');
     if lower(v_category) = 'cash' then
         v_is_cash := true;
         v_category := 'Cash';
