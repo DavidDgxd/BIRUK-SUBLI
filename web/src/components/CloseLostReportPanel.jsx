@@ -19,24 +19,22 @@ export function formatDate(value) {
 }
 
 /**
- * A Postgres `time` comes back as "HH:MM:SS". Show the local 12-hour clock
- * ("2:30 PM"); the report is filed in Philippine time, the counter's own.
+ * A Postgres `time` comes back as "HH:MM:SS". Show a 12-hour clock
+ * ("2:30 pm"); the report is filed in Philippine time, the counter's own.
+ * Build the digits directly: the ICU bundled with Node 20 formats en-GB
+ * midnight and noon as "0:05 am" / "0:00 pm" instead of "12:05 am" / "12:00 pm".
  */
 export function formatTime(value) {
   const match = /^(\d{2}):(\d{2})(?::\d\d(?:\.\d+)?)?$/.exec(value ?? '');
   if (!match) return null;
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
-  // A Postgres time is 00:00–23:59. Reject the rest rather than let
-  // Date.setHours roll "24:60" into a different clock reading.
+  // A Postgres time is 00:00–23:59. Reject the rest rather than roll
+  // "24:60" into a different clock reading.
   if (hours > 23 || minutes > 59) return null;
-  const date = new Date();
-  date.setHours(hours, minutes, 0, 0);
-  return new Intl.DateTimeFormat('en-GB', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).format(date);
+  const suffix = hours < 12 ? 'am' : 'pm';
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hour12}:${String(minutes).padStart(2, '0')} ${suffix}`;
 }
 
 /*

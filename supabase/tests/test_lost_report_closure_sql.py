@@ -32,10 +32,11 @@ CONTACT_SQL = sorted(
 )[0]
 # Issue 188 adds an optional time_lost column, submission parameter and staff
 # lookup column. It runs after the contact migration and supersedes its
-# submit_lost_report and staff_lookup_lost_report.
-TIME_LOST_SQL = (
-    ROOT / "supabase" / "migrations" / "20261211120000_issue188_optional_time_lost.sql"
-)
+# submit_lost_report and staff_lookup_lost_report. Found by name, not timestamp:
+# the version is renamed when it would collide with a migration merged first.
+TIME_LOST_SQL = sorted(
+    (ROOT / "supabase" / "migrations").glob("*_issue188_optional_time_lost.sql")
+)[0]
 # US-34 adds 'paid_to_finder' to the same custody exclusion list.
 US34_SEARCH_SQL = (
     ROOT / "supabase" / "migrations" / "20261129140000_us34_exclude_payout_from_search.sql"

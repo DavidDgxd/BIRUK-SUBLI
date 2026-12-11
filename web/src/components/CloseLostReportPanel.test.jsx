@@ -14,20 +14,8 @@ vi.mock('../lib/supabase.js', () => ({ supabase: null }));
  * officer reads aloud at the counter, so the edge cases are pinned here.
  */
 
-/** 12-hour clock in the same locale the panel uses ("2:30 pm"). */
-function clock(hour, minute) {
-  const probe = new Date();
-  probe.setHours(hour, minute, 0, 0);
-  return new Intl.DateTimeFormat('en-GB', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).format(probe);
-}
-
 describe('formatTime', () => {
   it('renders an afternoon time with a 12-hour clock', () => {
-    expect(formatTime('14:30')).toBe(clock(14, 30));
     expect(formatTime('14:30')).toBe('2:30 pm');
   });
 
