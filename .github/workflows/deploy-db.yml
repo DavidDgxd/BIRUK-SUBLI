@@ -9,9 +9,7 @@ name: Deploy database
 # first or run this workflow manually before the web deploy.
 on:
   push:
-    # TEMP: the PR branch is listed so the dry run can be exercised before
-    # merge. Remove it once this workflow is on main.
-    branches: [main, chore/deploy-db-migrations]
+    branches: [main]
     paths:
       - 'supabase/migrations/**'
       - 'supabase/config.toml'
