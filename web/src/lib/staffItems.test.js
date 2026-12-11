@@ -41,7 +41,7 @@ describe('listHeldItems', () => {
 
     expect(from).toHaveBeenCalledWith('items');
     expect(query.select).toHaveBeenCalledWith(
-      'id, ref_code, title, category, date_received, storage_location, description, is_cash, cash_amount, is_high_value_cash',
+      'id, ref_code, title, category, date_received, storage_location, description, is_high_value_cash',
     );
     // #205 keeps the officer's own storage note and verification notes visible;
     // contact details and close keys are never part of this projection.

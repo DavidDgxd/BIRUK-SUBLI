@@ -129,7 +129,7 @@ export async function listHeldItems({ officeId, signal }) {
   let query = supabase
     .from('items')
     .select(
-      'id, ref_code, title, category, date_received, storage_location, description, is_cash, cash_amount, is_high_value_cash',
+      'id, ref_code, title, category, date_received, storage_location, description, is_high_value_cash',
     )
     .eq('holding_office_id', officeId)
     .eq('status', 'held')
