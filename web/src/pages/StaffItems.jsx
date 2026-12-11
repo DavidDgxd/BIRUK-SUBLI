@@ -43,6 +43,7 @@ export default function StaffItems() {
   const toId = useId();
   const datesHintId = useId();
   const datesErrorId = useId();
+  const highValueId = useId();
 
   const [items, setItems] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -347,8 +348,12 @@ export default function StaffItems() {
                   Asia/Manila calendar. Both ends are included.
                 </p>
 
-                <label className="check-toggle staff-search__high-value">
+                <label
+                  className="check-toggle staff-search__high-value"
+                  htmlFor={highValueId}
+                >
                   <input
+                    id={highValueId}
                     type="checkbox"
                     checked={highValueOnly}
                     onChange={(event) =>
