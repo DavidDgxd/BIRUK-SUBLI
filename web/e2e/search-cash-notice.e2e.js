@@ -29,7 +29,7 @@ function row(id, title, category, score = 0.9) {
 }
 
 const CASH_ROW = row('11111111-1111-1111-1111-111111111111', 'Cash', 'Cash', 0.95);
-const UMBRELLA_ROW = row('22222222-2222-2222-2222-222222222222', 'Blue umbrella', 'General');
+const UMBRELLA_ROW = row('22222222-2222-2222-2222-222222222222', 'Blue umbrella', 'Umbrellas & Rain Gear');
 
 async function mockSearch(page, rows) {
   await page.route('**/embed/query', (route) =>

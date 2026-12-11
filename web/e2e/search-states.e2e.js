@@ -18,7 +18,7 @@ function item(id, title, similarity, { score = similarity, lexical = 0 } = {}) {
     id,
     ref_code: id.toUpperCase(),
     title,
-    category: 'General',
+    category: 'Bags & Luggage',
     status: 'held',
     image_url: null,
     holding_office_id: 'UB_SECURITY',

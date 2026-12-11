@@ -205,7 +205,7 @@ test.describe('a11y /staff/intake receipt with lost-report flags', () => {
         buffer: PNG_1PX,
       });
       await page.getByLabel('Item Name').fill('Black folding umbrella');
-      await page.getByLabel('Category').selectOption('General');
+      await page.getByLabel('Category').selectOption('Umbrellas & Rain Gear');
       await page.getByLabel('Storage location').fill('Locker 3, Bin A');
       await page.getByLabel('Received by').fill('Rosa Reyes');
       // #212: the photo caption fills Item Name only, so the notes are typed.
@@ -237,7 +237,7 @@ test.describe('a11y /staff/intake receipt with lost-report flags', () => {
   }
 });
 
-test.describe('a11y /staff/intake receipt for Documents / IDs', () => {
+test.describe('a11y /staff/intake receipt for a campus ID', () => {
   test.use({ signedInAs: 'office' });
 
   for (const theme of ['light', 'dark']) {
@@ -268,7 +268,7 @@ test.describe('a11y /staff/intake receipt for Documents / IDs', () => {
         buffer: PNG_1PX,
       });
       await page.getByLabel('Item Name').fill('Juan Dela Cruz UB ID');
-      await page.getByLabel('Category').selectOption('Documents / IDs');
+      await page.getByLabel('Category').selectOption('Campus IDs & Documents');
       await page.getByLabel('Storage location').fill('Locker 3, Bin C');
       await page.getByLabel('Received by').fill('Rosa Reyes');
       // #212: the photo caption fills Item Name only, so the notes are typed.

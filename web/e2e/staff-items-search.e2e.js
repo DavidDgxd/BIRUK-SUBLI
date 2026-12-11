@@ -22,7 +22,7 @@ const ITEMS = [
     id: '33333333-3333-4333-8333-333333333333',
     ref_code: 'BS-0003',
     title: 'Juan Dela Cruz ID',
-    category: 'Documents / IDs',
+    category: 'Government IDs & Documents',
     date_received: '2026-11-03',
     storage_location: null,
   },

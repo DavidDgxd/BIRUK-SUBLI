@@ -14,7 +14,7 @@ async function fillIntake(page) {
     buffer: PNG_1PX,
   });
   await page.getByLabel('Item Name').fill('Brown leather wallet');
-  await page.getByLabel('Category').selectOption('Bags & Wallets');
+  await page.getByLabel('Category').selectOption('Wallets & Purses');
   await page.getByLabel('Storage location').fill('Locker 2, Bin B');
   await page.getByLabel('Received by').fill('Rosa Reyes');
   await page

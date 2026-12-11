@@ -2461,7 +2461,7 @@ textarea {
   margin-block-start: var(--space-1);
 }
 
-/* Perishable / Food handling guidance shown at intake (#198). */
+/* Food & Perishables handling guidance shown at intake (#198). */
 .handling-notice {
   display: grid;
   gap: var(--space-2);

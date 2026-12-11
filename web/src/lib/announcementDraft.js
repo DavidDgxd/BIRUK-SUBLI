@@ -6,15 +6,16 @@
  * sanitiser is a second line of defence for staff-typed titles and the caption
  * model's text: sentences with money, serial/ID references, phone numbers,
  * emails or links are dropped whole. Cash is announced by category, never by
- * value. Cash and Documents / IDs are announced by category, without the
- * photo or caption, matching public browse and search (#106): a cash photo
- * shows what the claimant must describe, and a document shows the owner's
- * name, ID number and face. Perishable / Food drafts add the short holding
- * notice so a reader knows it will not stay at the counter (#198).
+ * value. Cash and the ID/document categories are announced by category,
+ * without the photo or caption, matching public browse and search (#106): a
+ * cash photo shows what the claimant must describe, and a document shows the
+ * owner's name, ID number and face. Both ID categories use the generic public
+ * label, never the subtype (#213). Food & Perishables drafts add the short
+ * holding notice so a reader knows it will not stay at the counter (#198).
  */
 
 import { isPerishableCategory, normalizeCategory } from './categories.js';
-import { isCashItem, isDocumentCategory } from './publicMasking.js';
+import { DOCUMENT_TITLE, isCashItem, isDocumentCategory } from './publicMasking.js';
 
 /* The Filipino caption is machine-translated, so the markers include the
  * Tagalog words the translation produces as well as the English originals. */
@@ -28,7 +29,7 @@ const CONTACT_MARKER =
 export const MAX_ANNOUNCEMENT_LENGTH = 600;
 export const MAX_CAPTION_LENGTH = 220;
 
-/** Cash and Documents / IDs are posted without their photo or caption. */
+/** Cash and ID/document items are posted without their photo or caption. */
 export const hidesAnnouncementPhoto = (item = {}) =>
   isCashItem(item) || isDocumentCategory(item.category);
 
@@ -89,7 +90,7 @@ const TEMPLATES = {
 /** Builds the ready-to-post draft; returns '' when there is nothing safe to post. */
 export function buildAnnouncementDraft({
   title,
-  category = 'General',
+  category = 'Other',
   aiCaption = '',
   aiCaptionTl = '',
   officeName = '',
@@ -106,9 +107,12 @@ export function buildAnnouncementDraft({
   // Cash and document headings never print the title; it only decides below
   // whether there is anything to post at all.
   const cleanTitle = sanitizeAnnouncementText(title, { maxLength: 120 });
-  const cleanCategory = normalizeCategory(
-    sanitizeAnnouncementText(category, { maxLength: 40 }) || 'General',
-  );
+  // Documents print the generic public label, never the gov/campus subtype.
+  const cleanCategory = isDocument
+    ? DOCUMENT_TITLE
+    : normalizeCategory(
+        sanitizeAnnouncementText(category, { maxLength: 40 }) || 'Other',
+      );
   const cleanCaption = cash || isDocument
     ? ''
     : sanitizeAnnouncementText(isFilipino ? aiCaptionTl : aiCaption);

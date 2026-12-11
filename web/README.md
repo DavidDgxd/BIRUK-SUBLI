@@ -352,21 +352,66 @@ grant on the match or dismissal RPC, so the panel shows an explicit unavailable
 state and makes no call. Flags and contact detail live in memory for the life of
 the receipt only; nothing is written to client storage.
 
-## Item categories (#198)
+## Item categories (#213)
 
-`src/lib/categories.js` is the single taxonomy: General, Electronics, Bags &
-Wallets, Documents / IDs, Keys, Personal Accessories, Clothing, Perishable /
-Food, Cash, Other. Intake, public browse, search and announcement drafts read
-it. `normalizeCategory()` maps the legacy `Document/ID` spelling and
-case/whitespace variants onto the canonical value and leaves an unknown label
-as typed, so older rows still render. `items.category` deliberately keeps no
-CHECK constraint: legacy rows and staff-typed values would block it.
+`src/lib/categories.js` is the single taxonomy, and every category carries
+2–3 example items plus exactly one handling class (`cash`, `valuable`,
+`sensitive`, `perishable`, `general`). The class is stored with the category
+for later stories; nothing enforces retention or disposal from it yet.
+Intake, public browse, search and announcement drafts all read the module, so
+the list is spelled once:
 
-`Perishable / Food` shows its handling rules before submit: designated food
-shelf or fridge, held only until the counter closes today, photo still required,
-escalate unclaimed food to the officer-in-charge for disposal under food-safety
-rules. Announcement drafts add a same-day holding notice in English and
-Filipino. Perishable titles, photos and categories stay visible publicly.
+| Category | Examples | Handling |
+|---|---|---|
+| Electronics & Gadgets | Phones, tablets, laptops, chargers, earphones, smartwatches | Valuable |
+| Wallets & Purses | Wallets, coin purses, card holders | Valuable |
+| Cash | Loose cash, envelopes with money | Cash (six-month finder reward; ₱1,000+ is high value) |
+| Government IDs & Documents | National/government IDs, passports, licences, bank cards | Sensitive → issuing authority / city |
+| Campus IDs & Documents | UB student/staff IDs, UB forms and certificates | Sensitive → OSA |
+| Keys & Keychains | Room keys, car keys, keychains with fobs | Sensitive (priority return) |
+| Bags & Luggage | Backpacks, handbags, tote bags, suitcases | General |
+| Eyewear | Eyeglasses, sunglasses, cases | General |
+| Jewelry & Watches | Rings, necklaces, bracelets, non-smart watches | Valuable |
+| Clothing & Uniforms | Jackets, PE uniforms, caps, shoes | General |
+| Books & School Supplies | Textbooks, notebooks, calculators, art supplies | General |
+| Umbrellas & Rain Gear | Umbrellas, raincoats | General |
+| Water Bottles & Tumblers | Reusable bottles, flasks, tumblers | General |
+| Sports & PE Equipment | Balls, rackets, gym gear | General |
+| Food & Perishables | Packed meals, snacks, drinks | Perishable |
+| Other | Only when nothing else fits | General |
+
+Selection guidance for the counter:
+
+- Pick the item itself, not its contents: a wallet with money in it is
+  Wallets & Purses; a loose envelope of bills is Cash.
+- A smartwatch is Electronics & Gadgets; a plain watch is Jewelry & Watches.
+- UB IDs and forms go to Campus IDs & Documents; passports, licences and
+  national/city IDs go to Government IDs & Documents.
+- `Other` is gated: the form shows why, and the private verification notes
+  must be long enough to identify the item (10+ characters) before submit.
+
+`Food & Perishables` shows its handling rules before submit: designated food
+shelf or fridge, held only until the counter closes today, photo still
+required, escalate unclaimed food to the officer-in-charge for disposal under
+food-safety rules. Announcement drafts add a same-day holding notice in
+English and Filipino. Perishable titles, photos and categories stay visible
+publicly.
+
+Masking is unchanged in kind, widened in reach: both ID categories — and every
+legacy document spelling — are masked on public surfaces under the single
+generic label `Documents / IDs` (title, category, photo and search text never
+reveal the subtype). Staff surfaces still show the true category. Cash still
+asks for amount and finder details and keeps the reward clock.
+
+Legacy rows: `normalizeCategory()` maps only unambiguous renames
+(`Electronics`, `Clothing`, `Keys`, `Perishable / Food`, `food`) onto the new
+labels and leaves splits untouched — the old combined `Documents / IDs`,
+`Bags & Wallets`, `Personal Accessories` and `General` keep their stored
+spelling for display and stay searchable, because mapping them would guess
+which new category the item belongs to. `items.category` deliberately keeps
+no CHECK constraint and the taxonomy migration rewrites no rows: legacy rows
+and staff-typed values would block it. The matching SQL migration must be
+applied before the web release that offers the new labels.
 
 ## Dashboard search (`/staff/items`)
 

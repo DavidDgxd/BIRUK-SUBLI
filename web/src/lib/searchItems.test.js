@@ -602,7 +602,7 @@ describe('searchItems confidence tiers', () => {
         resolvedRpc({
           data: [
             // is_cash rows arrive as category 'Cash' after the SQL RPC masks them.
-            { id: 'general', status: 'held', similarity: 0.7, title: 'Blue umbrella', category: 'General', image_url: 'u.jpg' },
+            { id: 'general', status: 'held', similarity: 0.7, title: 'Blue umbrella', category: 'Umbrellas & Rain Gear', image_url: 'u.jpg' },
             { id: 'cash', status: 'held', similarity: 0.7, title: 'Brown envelope', category: 'Cash', image_url: 'cash.jpg' },
             { id: 'cash-flag', status: 'held', similarity: 0.7, title: 'Wallet with cash', category: 'Cash', image_url: 'flag.jpg' },
             { id: 'doc', status: 'held', similarity: 0.7, title: 'Juan Dela Cruz ID', category: 'Documents / IDs', image_url: 'id.jpg' },
@@ -626,9 +626,10 @@ describe('searchItems confidence tiers', () => {
     );
     // Cash is never a public result (#237), even from a stale RPC.
     expect(result.best.map((item) => item.id)).toEqual(['general', 'doc', 'legacy']);
-    expect(result.best[0]).toMatchObject({ title: 'Blue umbrella', category: 'General', image_url: 'u.jpg' });
+    expect(result.best[0]).toMatchObject({ title: 'Blue umbrella', category: 'Umbrellas & Rain Gear', image_url: 'u.jpg' });
     expect(result.best[1]).toMatchObject({ title: 'Documents / IDs', category: 'Documents / IDs', image_url: null });
-    expect(result.best[2]).toMatchObject({ title: 'Documents / IDs', category: 'Document/ID', image_url: null });
+    // Legacy document spellings surface under the same generic label (#213).
+    expect(result.best[2]).toMatchObject({ title: 'Documents / IDs', category: 'Documents / IDs', image_url: null });
   });
 
   it('drops Cash and masks Documents / IDs from two-tower and hybrid responses', async () => {
@@ -779,13 +780,18 @@ describe('match score display', () => {
   });
 });
 
-describe('public search category display (#198)', () => {
+describe('public search category display (#198, #213)', () => {
   it('normalises a legacy food label and leaves unknown labels alone', () => {
-    expect(maskSearchItem({ id: 'food', category: 'food' })).toMatchObject({ category: 'Perishable / Food' });
+    expect(maskSearchItem({ id: 'food', category: 'food' })).toMatchObject({ category: 'Food & Perishables' });
     expect(maskSearchItem({ id: 'unknown', category: 'School Supplies' })).toMatchObject({ category: 'School Supplies' });
   });
 
-  it('keeps the legacy document spelling masked without renaming it', () => {
-    expect(maskSearchItem({ id: 'doc', title: 'Juan ID', category: 'Document/ID', image_url: 'id.jpg' })).toMatchObject({ title: 'Documents / IDs', category: 'Document/ID', image_url: null });
+  it.each([
+    'Document/ID',
+    'Documents / IDs',
+    'Government IDs & Documents',
+    'Campus IDs & Documents',
+  ])('masks every document spelling %s under the generic label', (category) => {
+    expect(maskSearchItem({ id: 'doc', title: 'Juan ID', category, image_url: 'id.jpg' })).toMatchObject({ title: 'Documents / IDs', category: 'Documents / IDs', image_url: null });
   });
 });

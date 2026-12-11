@@ -13,7 +13,13 @@ import {
 } from '../lib/captionSuggestion.js';
 import { submitStaffCustody, validateCashFinderDetails, cashRewardDate } from '../lib/staffIntake.js';
 import { validateHandlerName } from '../lib/handlerName.js';
-import { CATEGORIES, categoryHandling } from '../lib/categories.js';
+import {
+  CATEGORY_DEFINITIONS,
+  categoryDefinition,
+  categoryHandling,
+  isCashCategory,
+  isOtherCategory,
+} from '../lib/categories.js';
 import { intakePrefillFromReport } from '../lib/foundReports.js';
 import {
   TERMS_VERSION,
@@ -30,9 +36,12 @@ const MAX_DESCRIPTION_LENGTH = 1000;
 /*
  * 'Cash' is special: it is the one category with a statutory retention rule
  * (a 6-month reward clock, see calculate_cash_reward_date), so the form asks
- * for the amount and the finder when it is chosen. Perishable / Food shows its
- * handling rules before submit (#198). The category list itself lives in
- * lib/categories.js so intake, browse and announcement drafts share it.
+ * for the amount and the finder when it is chosen. Food & Perishables shows
+ * its handling rules before submit (#198). The category list, its example
+ * items and each category's handling class live in lib/categories.js (#213)
+ * so intake, browse and announcement drafts share them; the selected
+ * category's examples and handling note are shown under the dropdown, and
+ * 'Other' is gated on notes that actually identify the item.
  */
 
 const ERROR_COPY = {
@@ -134,6 +143,7 @@ export default function StaffIntakeForm({
   const titleId = useId();
   const titleHintId = useId();
   const categoryId = useId();
+  const categoryHintId = useId();
   const storageId = useId();
   const storageHintId = useId();
   const descriptionId = useId();
@@ -156,8 +166,9 @@ export default function StaffIntakeForm({
   const termsErrorId = useId();
   const errorId = useId();
 
-  const isCash = category === 'Cash';
+  const isCash = isCashCategory(category);
   const handling = categoryHandling(category);
+  const selectedDefinition = category ? categoryDefinition(category) : null;
   const suggestionApplied =
     captionSuggestion?.status === 'ready' &&
     title.trim() === captionSuggestion.text.trim();
@@ -379,6 +390,15 @@ export default function StaffIntakeForm({
     }
     if (!trimmedDescription) {
       setError('Enter the private verification notes.');
+      descriptionRef.current?.focus();
+      return;
+    }
+    // #213: 'Other' says nothing by itself, so its notes must carry enough
+    // detail to identify the item at the counter.
+    if (isOtherCategory(category) && trimmedDescription.length < 10) {
+      setError(
+        'For “Other”, describe the item in the private verification notes so staff can identify it.',
+      );
       descriptionRef.current?.focus();
       return;
     }
@@ -905,7 +925,14 @@ export default function StaffIntakeForm({
           className="field__control field__control--select"
           value={category}
           required
-          aria-describedby={error ? errorId : undefined}
+          aria-describedby={
+            [
+              selectedDefinition ? categoryHintId : null,
+              error ? errorId : null,
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           aria-invalid={error && !category ? 'true' : undefined}
           onChange={(event) => {
             setCategory(event.target.value);
@@ -916,12 +943,20 @@ export default function StaffIntakeForm({
           <option value="" disabled>
             Choose a category…
           </option>
-          {CATEGORIES.map((option) => (
-            <option key={option} value={option}>
-              {option}
+          {CATEGORY_DEFINITIONS.map((definition) => (
+            <option key={definition.name} value={definition.name}>
+              {definition.name}
             </option>
           ))}
         </select>
+        {selectedDefinition && (
+          <p className="field__hint" id={categoryHintId}>
+            {selectedDefinition.examples.length > 0 && (
+              <>Examples: {selectedDefinition.examples.join(', ')}. </>
+            )}
+            {selectedDefinition.handlingNote}
+          </p>
+        )}
         {handling && (
           <div className="handling-notice" aria-live="polite">
             <p className="handling-notice__title">

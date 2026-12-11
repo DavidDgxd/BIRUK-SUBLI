@@ -1,13 +1,18 @@
 /*
- * Cash and Documents / IDs are masked on every public surface: search (#124),
- * browse and item details (#108) and announcement drafts (#106). The category
- * spellings come from the shared taxonomy (#198), and the SQL masking helpers
- * use the same canonical values.
+ * Cash and ID/document categories are masked on every public surface: search
+ * (#124), browse and item details (#108) and announcement drafts (#106). The
+ * category spellings come from the shared taxonomy (#213/#198), and the SQL
+ * masking helpers use the same canonical values.
  */
 
-import { DOCUMENT_CATEGORY, isCashCategory, isDocumentCategory } from './categories.js';
+import { isCashCategory, isDocumentCategory } from './categories.js';
 
-export const DOCUMENT_TITLE = DOCUMENT_CATEGORY;
+/*
+ * The single generic public label for every ID/document category (#213):
+ * Government and Campus IDs — and legacy combined rows — all surface as
+ * 'Documents / IDs', so the public never learns which kind of document it is.
+ */
+export const DOCUMENT_TITLE = 'Documents / IDs';
 export { isDocumentCategory };
 
 /** True when the item is cash, by flag or by category. */
