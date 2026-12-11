@@ -1458,7 +1458,10 @@ grant execute on function public.list_public_items(integer, integer, text, date,
 drop function if exists public.get_item_public(uuid);
 
 -- US-43 adds received_by_name to the projection (staff callers only), so
--- the OUT list changes and the old signature is dropped first.
+-- the OUT list changes and the old signature is dropped first. Issue #256
+-- adds a cash gate to row selection: a cash row is returned only to the
+-- central admin or to active staff of the holding office; everyone else gets
+-- zero rows, like a released item. The RPC contract is unchanged.
 drop function if exists public.get_item_public(uuid);
 
 create or replace function public.get_item_public (item_id_input uuid)
@@ -1511,7 +1514,19 @@ as $$
     from public.items
     join public.offices on items.holding_office_id = offices.id
     where items.id = item_id_input
-      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed');
+      and items.status not in ('released', 'paid_to_finder', 'resolved', 'transferred', 'disposed')
+      -- [FR-011] A cash row is returned only to the central admin or to active
+      -- staff of the holding office; every other caller gets zero rows, the
+      -- same as a released item.
+      and (
+          not (items.is_cash or items.category = 'Cash')
+          or coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') = 'central_admin'
+          or exists (
+              select 1 from public.offices o
+              where o.id = items.holding_office_id
+                and o.auth_user_id = auth.uid() and o.status = 'active'
+          )
+      );
 $$;
 
 revoke all on function public.get_item_public(uuid) from public;

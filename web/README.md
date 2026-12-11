@@ -133,8 +133,13 @@ stale RPC returns it. A search containing a money word (`isCashQuery()` in
 `src/lib/publicMasking.js`: cash, money, pera, salapi, kuarta, barya, coins, pesos and similar)
 shows one **Lost money?** card linking to `/offices`, whether or not any cash is
 held, so the card reveals nothing. Documents / IDs are still listed, masked.
-`get_item_public` still returns masked cash, because staff open cash items on the
-same `/items/:id` page; an item id is only reachable from a listing.
+The detail RPC `get_item_public` is the one path that stays open for cash, with a
+gate: an anonymous visitor who opens a held cash item's link directly gets the
+existing not-found page, and so does staff of another office. Active staff of
+the item's holding office and the central admin still get the masked `Cash` row
+(title `Cash`, category `Cash`, no image), and the response signature is
+unchanged. The `VITE_STAFF_DEV_SESSION` dev mock has no Supabase auth, so it
+reads as a visitor and sees the cash page as not-found too.
 
 US-20 adds a filter bar on the results page. The holding-office and receipt-date
 range are applied by the RPC (`filter_office`, `date_from`, `date_to`) before its
