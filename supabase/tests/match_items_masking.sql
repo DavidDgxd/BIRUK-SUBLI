@@ -448,5 +448,5 @@ begin
 
     select count(*) into n from public.get_item_public('11111111-1111-1111-1111-111111111101') g
     where g.title = 'Blue umbrella' and g.category = 'General' and g.image_url = 'umbrella.jpg';
-    if n <> 1 then raise exception '#256: non-cash row changed for an authorized caller', n; end if;
+    if n <> 1 then raise exception '#256: non-cash row changed for an authorized caller'; end if;
 end $$;
