@@ -6,7 +6,8 @@ const REPORT_ROUTES = [
     labels: [
       'What did you lose?',
       'Where do you think you lost it?',
-      'When did you lose it?',
+      'Date lost',
+      'Time lost',
       'Contact information',
       'Photo',
     ],
@@ -64,8 +65,18 @@ for (const { path, labels } of REPORT_ROUTES) {
         );
       expect(rendered).toEqual(labels);
 
+      // The date is required. On the lost form the optional time lost sits
+      // beside it (issue 188) and is never required.
       for (const label of labels.slice(0, 3)) {
         await expect(page.getByLabel(label)).toHaveAttribute('required', '');
+      }
+      if (labels.includes('Time lost')) {
+        const timeLost = page.getByLabel('Time lost');
+        await expect(timeLost).toHaveAttribute('type', 'time');
+        await expect(timeLost).not.toHaveAttribute('required');
+        await expect(timeLost).not.toHaveAttribute('max');
+      } else {
+        await expect(page.getByLabel('Time lost')).toHaveCount(0);
       }
       await expect(page.getByLabel('Contact information')).not.toHaveAttribute(
         'required',
@@ -210,7 +221,7 @@ function localIso(offsetDays) {
 test.describe('lost report date window (#189)', () => {
   test('the date input allows today and the 30 days before it', async ({ page }) => {
     await openRoute(page, '/report/lost');
-    const date = page.getByLabel('When did you lose it?');
+    const date = page.getByLabel('Date lost');
     await expect(date).toHaveAttribute('min', localIso(-30));
     await expect(date).toHaveAttribute('max', localIso(0));
     await expect(page.getByText('Within the last 30 days.')).toBeVisible();
@@ -222,14 +233,14 @@ test.describe('lost report date window (#189)', () => {
     await openRoute(page, '/report/lost');
     await page.getByLabel('What did you lose?').fill('Black umbrella');
     await page.getByLabel('Where do you think you lost it?').fill('Session Road');
-    await page.getByLabel('When did you lose it?').fill(localIso(-31));
+    await page.getByLabel('Date lost').fill(localIso(-31));
     await page.locator('form [type=submit]').click();
 
     await expect(page.locator('[aria-live="polite"] .form-error')).toContainText(
       'more than 30 days ago',
     );
-    await expect(page.getByLabel('When did you lose it?')).toBeFocused();
-    await expect(page.getByLabel('When did you lose it?')).toHaveAttribute(
+    await expect(page.getByLabel('Date lost')).toBeFocused();
+    await expect(page.getByLabel('Date lost')).toHaveAttribute(
       'aria-invalid',
       'true',
     );
@@ -256,7 +267,7 @@ test.describe('lost report date window (#189)', () => {
     await openRoute(page, '/report/lost');
     await page.getByLabel('What did you lose?').fill('Black umbrella');
     await page.getByLabel('Where do you think you lost it?').fill('Session Road');
-    await page.getByLabel('When did you lose it?').fill(localIso(-30));
+    await page.getByLabel('Date lost').fill(localIso(-30));
     await page.locator('form [type=submit]').click();
 
     await expect(page.locator('.receipt')).toHaveText('LR-0100');
@@ -282,10 +293,10 @@ test.describe('lost report date window (#189)', () => {
     await openRoute(page, '/report/lost');
     await page.getByLabel('What did you lose?').fill('Black umbrella');
     await page.getByLabel('Where do you think you lost it?').fill('Session Road');
-    await page.getByLabel('When did you lose it?').fill(localIso(-30));
+    await page.getByLabel('Date lost').fill(localIso(-30));
     await page.locator('form [type=submit]').click();
 
-    const date = page.getByLabel('When did you lose it?');
+    const date = page.getByLabel('Date lost');
     await expect(page.locator('[aria-live="polite"] .form-error')).toHaveText(
       'The date you lost it cannot be more than 30 days ago.',
     );

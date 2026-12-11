@@ -7,7 +7,7 @@ import {
   staffLookupLostReport,
 } from '../lib/lostReport.js';
 
-function formatDate(value) {
+export function formatDate(value) {
   if (!value) return null;
   const date = new Date(`${value}T00:00:00`);
   if (Number.isNaN(date.getTime())) return null;
@@ -16,6 +16,25 @@ function formatDate(value) {
     month: 'short',
     year: 'numeric',
   }).format(date);
+}
+
+/**
+ * A Postgres `time` comes back as "HH:MM:SS". Show a 12-hour clock
+ * ("2:30 pm"); the report is filed in Philippine time, the counter's own.
+ * Build the digits directly: the ICU bundled with Node 20 formats en-GB
+ * midnight and noon as "0:05 am" / "0:00 pm" instead of "12:05 am" / "12:00 pm".
+ */
+export function formatTime(value) {
+  const match = /^(\d{2}):(\d{2})(?::\d\d(?:\.\d+)?)?$/.exec(value ?? '');
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  // A Postgres time is 00:00–23:59. Reject the rest rather than roll
+  // "24:60" into a different clock reading.
+  if (hours > 23 || minutes > 59) return null;
+  const suffix = hours < 12 ? 'am' : 'pm';
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hour12}:${String(minutes).padStart(2, '0')} ${suffix}`;
 }
 
 /*
@@ -167,6 +186,7 @@ export default function CloseLostReportPanel({
   const displayStatus = closed ? 'closed' : report?.status;
   const reportOpen = report?.status === 'open' && !closed;
   const dateLost = formatDate(report?.dateLost);
+  const timeLost = formatTime(report?.timeLost);
 
   // Closing unmounts the confirm form, so the status message takes focus
   // rather than letting it fall to the body. Only when this panel closed it.
@@ -264,6 +284,12 @@ export default function CloseLostReportPanel({
                 <div className="receipt-details__row">
                   <dt>Date lost</dt>
                   <dd>{dateLost}</dd>
+                </div>
+              )}
+              {timeLost && (
+                <div className="receipt-details__row">
+                  <dt>Time lost</dt>
+                  <dd>{timeLost}</dd>
                 </div>
               )}
               <div className="receipt-details__row">
