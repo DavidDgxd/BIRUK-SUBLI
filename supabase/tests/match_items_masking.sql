@@ -348,7 +348,7 @@ $$;
 -- Issue #256: get_item_public returns a held cash row only to the holding
 -- office's active staff and the central admin; every other caller gets the
 -- same empty result a released item produces, with no error.
-\ir ../migrations/20261210170000_issue256_hide_cash_detail_from_non_staff.sql
+\ir ../migrations/20261211090000_issue256_hide_cash_detail_from_non_staff.sql
 
 -- The get_item_public leg of the earlier results block, run as the anonymous
 -- caller now that #256 is applied: the four held non-cash rows are unchanged
